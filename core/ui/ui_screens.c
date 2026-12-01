@@ -112,17 +112,17 @@ void ui_theme_set(uint8_t theme)
 		return;
 	}
 	if (theme == UI_THEME_LIGHT) {
-		// Light: dark text on white; the meaning colors darker so they read on white
-		ui_col.bg = RGB565(255, 255, 255);
+		// APX-inspired light theme: dark text on a cool blue-gray background
+		ui_col.bg = RGB565(208, 224, 232);
 		ui_col.fg = RGB565(0, 0, 0);
-		ui_col.dim = RGB565(88, 88, 88);
+		ui_col.dim = RGB565(40, 48, 56);
 		ui_col.line = RGB565(176, 176, 176);
 		ui_col.tx = RGB565(200, 0, 0);
 		ui_col.rx = RGB565(0, 136, 40);
 		ui_col.warn = RGB565(176, 96, 0);
 		ui_col.idle = RGB565(128, 128, 128);
 		ui_col.focus = RGB565(64, 128, 232);
-		ui_col.hint_bg = RGB565(224, 224, 224);
+		ui_col.hint_bg = RGB565(104, 176, 255);
 		ui_col.priv = RGB565(0, 72, 200);
 	} else if (theme == UI_THEME_HIGH_CONTRAST) {
 		// High contrast: pure black and white, saturated meaning colors, nothing gray
@@ -479,7 +479,7 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 			rx -= gfx_text_width(f, pct);
 			// Settings > Power saving > Low battery warning
 			uint8_t low = s->low_batt_pct ? s->low_batt_pct : 15;
-			bc = s->battery_pct <= low ? swarn : sfg;
+			bc = s->battery_pct <= low ? swarn : (ui_theme == UI_THEME_LIGHT ? ui_col.rx : sfg);
 			gfx_text(f, rx, ty, pct, bc);
 		}
 		int bh = f->ascent - 2 < 5 ? 5 : f->ascent - 2;
@@ -490,7 +490,7 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 		}
 		int sw = bh + 4;
 		rx -= sw + f->w / 2;
-		gfx_icon_bars(rx, ty + f->ascent - bh - 1, sw, bh + 1, 4, rssi_bars(v->rssi_dbm), sfg, filled ? ui_col.idle : ui_col.line);
+		gfx_icon_bars(rx, ty + f->ascent - bh - 1, sw, bh + 1, 4, rssi_bars(v->rssi_dbm), ui_theme == UI_THEME_LIGHT ? ui_col.rx : sfg, filled ? ui_col.idle : ui_col.line);
 #if CONFIG_GPS
 		if (s->gps != UI_GPS_NONE) {
 			const gps_glyph_t *g = gps_glyph(bh + 1);
@@ -742,7 +742,7 @@ void ui_draw_hint(const char *text, bool toast)
 	int w = gfx_width();
 	char fit[64];
 	color_t bg = toast ? ui_col.fg : ui_col.hint_bg;
-	color_t fg = toast ? ui_col.bg : ui_col.dim;
+	color_t fg = toast ? ui_col.bg : (ui_theme == UI_THEME_LIGHT ? ui_col.fg : ui_col.dim);
 	if (gfx_bpp() == 1 && !toast)
 		fg = ui_col.fg;
 	if (toast) {
