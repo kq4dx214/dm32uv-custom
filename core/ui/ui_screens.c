@@ -809,6 +809,15 @@ void ui_draw_hint(const char *text, bool toast)
 		lw = gfx_text_width(f, left);
 	}
 	int margin = lw + (rw && lw ? f->w : 0) + rw <= w - 2 ? 1 : 0;
+    if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1) {
+        color_t edge = RGB565(48, 91, 128);
+        gfx_hline(0, L->hint_y, w, edge);
+        if (lw > 0 && rw > 0 && lw + f->w + rw <= w) {
+            int split = w - margin - rw - f->w / 2;
+            if (split > margin + lw && split < w)
+                gfx_fill(split, L->hint_y, 1, gfx_height() - L->hint_y, edge);
+        }
+    }
 	if (rw > w - 2 * margin)
 		rw = w - 2 * margin;
 	if (right[0]) {
@@ -2046,7 +2055,12 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 		}
 		const font_t *big = gfx_text_width(L->large, word) <= w ? L->large : L->medium;
 		gfx_text_fit(big, word, w, buf, sizeof buf);	// a translation too wide even for the medium font
-		gfx_text(big, 0, y, buf, ui_col.tx);
+		if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1) {
+            gfx_fill(0, y, w, big->h, ui_col.tx);
+            gfx_text(big, (w - gfx_text_width(big, buf)) / 2, y, buf, ui_col.pill_fg);
+        } else {
+            gfx_text(big, 0, y, buf, ui_col.tx);
+        }
 		y += big->h + 2;
 		// The target with its name, else its short form: a talkgroup's number, a private contact's name
 		sb_init(&b, buf, sizeof buf);
@@ -2088,7 +2102,13 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 	const font_t *big = gfx_text_width(L->large, buf) <= w ? L->large : L->medium;
 	char fit[40];
 	gfx_text_fit(big, buf, w, fit, sizeof fit);
-	gfx_text(big, 0, y, fit, d->call.emergency ? ui_col.warn : (d->state == RDMR_RX ? ui_col.fg : ui_col.dim));
+	int caller_x = 0;
+    if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1) {
+        caller_x = (w - gfx_text_width(big, fit)) / 2;
+        if (caller_x < 0)
+            caller_x = 0;
+    }
+    gfx_text(big, caller_x, y, fit, d->call.emergency ? ui_col.warn : (d->state == RDMR_RX ? ui_col.fg : ui_col.dim));
 	y += big->h;
 	sb_init(&b, buf, sizeof buf);
 	if (d->call.src_name[0] != '\0') {
