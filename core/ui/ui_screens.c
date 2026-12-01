@@ -1066,7 +1066,13 @@ static void draw_place(const radio_view_t *v, const ui_state_t *s)
 		if (rw)
 			gfx_text(L->small, w - rw, L->zone_y, right, ui_col.dim);
 		gfx_text_fit(L->small, left, w - rw - L->small->w, fit, sizeof fit);
-		gfx_text(L->small, 0, L->zone_y, fit, v->vfo ? ui_col.warn : ui_col.fg);
+		int zone_x = 0;
+        if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1 && !v->vfo) {
+            int room = w - rw - L->small->w;
+            int width = gfx_text_width(L->small, fit);
+            zone_x = room > width ? (room - width) / 2 : 0;
+        }
+        gfx_text(L->small, zone_x, L->zone_y, fit, v->vfo ? ui_col.warn : ui_col.fg);
 	}
 
 	int y = L->channel_y;
@@ -1103,7 +1109,12 @@ static void draw_place(const radio_view_t *v, const ui_state_t *s)
 	if (gfx_text_width(nf, v->ch.name) > avail)
 		nf = L->small;
 	gfx_text_fit(nf, v->ch.name, avail, fit, sizeof fit);
-	x = gfx_text(nf, x, nf == L->large ? y : base - nf->ascent, fit, ui_col.fg);
+	if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1) {
+        int name_w = gfx_text_width(nf, fit);
+        if (avail > name_w)
+            x += (avail - name_w) / 2;
+    }
+    x = gfx_text(nf, x, nf == L->large ? y : base - nf->ascent, fit, ui_col.fg);
 	if (v->temporary)
 		gfx_text(L->medium, x, base - L->medium->ascent, GLYPH_DOT, ui_col.warn);
 }
@@ -2258,7 +2269,13 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 			break;
 		}
 #endif
-		gfx_text(sm, 0, y2, v->monitor ? TR(ACTIVITY_STATE_SQUELCH_OPEN, "Squelch open") :
+		if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1 && !v->monitor) {
+            gfx_fill(0, y2, w, sm->h, ui_col.tx);
+            const char *label = TR(STATE_RECEIVING, "Receiving");
+            gfx_text(sm, (w - gfx_text_width(sm, label)) / 2, y2, label, ui_col.pill_fg);
+            break;
+        }
+        gfx_text(sm, 0, y2, v->monitor ? TR(ACTIVITY_STATE_SQUELCH_OPEN, "Squelch open") :
 			TR(STATE_RECEIVING, "Receiving"), ui_col.rx);
 		break;
 	}
@@ -2269,9 +2286,13 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 		}
 		sb_mmss(&b, v->tx_elapsed_ms / 1000u);
 		int tw = gfx_text_width(big, buf);
-		gfx_text(big, w - tw, y, buf, ui_col.fg);
-		gfx_text(big, 0, y, sending_data(v) ? TR(STATE_SENDING, "SENDING") : TR(STATE_TALKING, "TALKING"),
-			ui_col.tx);
+		bool apx_tx = ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1;
+        if (apx_tx)
+            gfx_fill(0, y, w, big->h, ui_col.tx);
+        gfx_text(big, w - tw, y, buf,
+            apx_tx ? ui_col.pill_fg : ui_col.fg);
+        gfx_text(big, 0, y, sending_data(v) ? TR(STATE_SENDING, "SENDING") : TR(STATE_TALKING, "TALKING"),
+            apx_tx ? ui_col.pill_fg : ui_col.tx);
 		if (two) {
 			sb_init(&b, buf, sizeof buf);
 			if (v->dtmf_digits[0] != 0) {
