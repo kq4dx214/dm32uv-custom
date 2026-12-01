@@ -42,6 +42,12 @@ on:
       - ".github/actions/**"
       - ".github/workflows/ci.yml"
   workflow_dispatch:
+    inputs:
+      export_board:
+        description: 'Optional board ID to export as an unmerged binary'
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -176,22 +182,25 @@ jobs:
           fi
           [ -f build/ci/size-report.md ] && cat build/ci/size-report.md >> "$GITHUB_STEP_SUMMARY"
           exit "$rc"
-      - name: Build standalone DM32 default image
-        if: matrix.toolchain == 'csky'
+      - name: Build selected default image
+        if: matrix.toolchain == 'csky' && inputs.export_board != ''
         env:
           RUN: ${{ steps.tc.outputs.run }}
+          EXPORT_BOARD: ${{ inputs.export_board }}
         run: |
           set -eu
-          $RUN make BOARD=dm32 -j2
-          test -s build/dm32/rfoundry_dm32.bin
-          sha256sum build/dm32/rfoundry_dm32.bin > build/dm32/SHA256SUMS
+          [[ "$EXPORT_BOARD" =~ ^[a-zA-Z0-9_-]+$ ]]
+          test -f "boards/$EXPORT_BOARD/board.toml"
+          $RUN make BOARD="$EXPORT_BOARD" -j2
+          mkdir -p build/export
+          cp "build/$EXPORT_BOARD/rfoundry_$EXPORT_BOARD.bin" build/export/
+          cd build/export
+          sha256sum ./*.bin > SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: matrix.toolchain == 'csky' && success()
+        if: matrix.toolchain == 'csky' && inputs.export_board != '' && success()
         with:
-          name: dm32-default-unmerged
-          path: |
-            build/dm32/rfoundry_dm32.bin
-            build/dm32/SHA256SUMS
+          name: ${{ inputs.export_board }}-default-unmerged
+          path: build/export/
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
         if: always()
