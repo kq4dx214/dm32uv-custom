@@ -735,6 +735,46 @@ int gfx_text(const font_t *f, int x, int y, const char *s, color_t fg)
 	return text(f, x, y, s, fg, false, 0);
 }
 
+/* APX V0.5.2: enlarged text using existing font data. */
+void gfx_text_scaled(const font_t *f, int x, int y,
+                     const char *s, color_t fg, int scale)
+{
+    if (scale < 1 || scale > 2)
+        return;
+
+    int bytes = (f->w * f->bpp + 7) / 8;
+
+    for (; *s; s++, x += f->w * scale) {
+        if (*s == ' ')
+            continue;
+        int top, rows;
+        const uint8_t *g =
+            font_glyph(f, (uint8_t)*s, &top, &rows);
+
+        if (g == NULL) {
+            gfx_rect(x + scale, y + scale,
+                     (f->w - 2) * scale,
+                     (f->ascent - 1) * scale, fg);
+            continue;
+        }
+
+        for (int r = 0; r < rows; r++, g += bytes) {
+            for (int col = 0; col < f->w; col++) {
+                unsigned a = f->bpp == 2 ?
+                    (g[col >> 2] >>
+                    (6 - 2 * (col & 3))) & 3u :
+                    (g[col >> 3] &
+                    (0x80u >> (col & 7))) ? 3u : 0u;
+
+                if (a >= 2)
+                    gfx_fill(x + col * scale,
+                             y + (top + r) * scale,
+                             scale, scale, fg);
+            }
+        }
+    }
+}
+
 int gfx_text_bg(const font_t *f, int x, int y, const char *s, color_t fg, color_t bg)
 {
 	return text(f, x, y, s, fg, true, bg);

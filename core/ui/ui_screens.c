@@ -1068,6 +1068,92 @@ static void draw_talk_dmr(const radio_view_t *v, bool label_first);
 static void draw_chips_dmr(const radio_view_t *v, const ui_state_t *s);
 #endif
 
+/* APX V0.5.2: large, centered channel name. */
+static void draw_apx_name(const char *name, int top, int bottom)
+{
+    const ui_layout_t *L = &ui_layout;
+    int w = gfx_width();
+    int room = w - 4;
+    int height = bottom - top;
+    char first[40], second[40];
+
+    const font_t *fonts[] = {
+        L->large, L->medium, L->small
+    };
+
+    int max_scale = 2;
+    for (const char *p = name; *p; p++) {
+        if ((uint8_t)*p < 32 || (uint8_t)*p > 126) {
+            max_scale = 1;
+            break;
+        }
+    }
+
+    for (int scale = max_scale; scale >= 1; scale--) {
+        for (int i = 0; i < 3; i++) {
+            const font_t *f = fonts[i];
+            int h = f->h * scale;
+            int tw = gfx_text_width(f, name) * scale;
+
+            if (h > height)
+                continue;
+
+            if (tw <= room) {
+                int x = (w - tw) / 2;
+                int y = top + (height - h) / 2;
+
+                if (scale == 2)
+                    gfx_text_scaled(f, x, y, name,
+                                    ui_col.fg, scale);
+                else
+                    gfx_text(f, x, y, name, ui_col.fg);
+                return;
+            }
+
+            if (2 * h + 2 > height)
+                continue;
+
+            const char *rest = wrap_line(
+                f, name, room / scale,
+                first, sizeof first);
+
+            const char *end = wrap_line(
+                f, rest, room / scale,
+                second, sizeof second);
+
+            if (*end || !second[0])
+                continue;
+
+            int a = gfx_text_width(f, first) * scale;
+            int b = gfx_text_width(f, second) * scale;
+
+            if (a > room || b > room)
+                continue;
+
+            int y = top + (height - 2 * h - 2) / 2;
+
+            if (scale == 2) {
+                gfx_text_scaled(f, (w - a) / 2, y,
+                                first, ui_col.fg, scale);
+                gfx_text_scaled(f, (w - b) / 2, y + h + 2,
+                                second, ui_col.fg, scale);
+            } else {
+                gfx_text(f, (w - a) / 2, y,
+                         first, ui_col.fg);
+                gfx_text(f, (w - b) / 2, y + h + 2,
+                         second, ui_col.fg);
+            }
+            return;
+        }
+    }
+
+    gfx_text_fit(L->small, name, room,
+                 first, sizeof first);
+    gfx_text(L->small,
+             (w - gfx_text_width(L->small, first)) / 2,
+             top, first, ui_col.fg);
+}
+
 static void draw_place(const radio_view_t *v, const ui_state_t *s)
 {
 	const ui_layout_t *L = &ui_layout;
@@ -1119,14 +1205,10 @@ static void draw_place(const radio_view_t *v, const ui_state_t *s)
                         }
                 }
 
-                const font_t *nf = L->large;
-                if (gfx_text_width(nf, v->ch.name) > room) nf = L->medium;
-                if (gfx_text_width(nf, v->ch.name) > room) nf = L->small;
-                gfx_text_fit(nf, v->ch.name, room, fit, sizeof fit);
-                gfx_text(nf, (w - gfx_text_width(nf, fit)) / 2,
-                         L->channel_y + (L->large->h - nf->h) / 2,
-                         fit, ui_col.fg);
-                return;
+                draw_apx_name(v->ch.name,
+                      L->channel_y,
+                      L->activity_y - 4);
+        return;
         }
 
 if (L->zone_y >= 0) {
@@ -2498,7 +2580,7 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
             } else if (!d->codec) {
                 sb_str(&b, "No codec: voice off");
             } else {
-                sb_call_dst(&b, &d->call);
+                /* APX V0.5.2: omit redundant RX destination. */
             }
 
             gfx_text_fit(sm, buf, w - 4, fit, sizeof fit);
@@ -2789,6 +2871,15 @@ void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
 	}
 #endif
 	gfx_clear(ui_col.bg);
+    // APX V0.5.2: reserve essential colors before drawing.
+    if (ui_theme == UI_THEME_LIGHT && gfx_bpp() == 4) {
+        gfx_pixel(0, 0, ui_col.hint_bg);
+        gfx_pixel(0, 0, ui_col.tx);
+        gfx_pixel(0, 0, ui_col.pill_fg);
+        gfx_pixel(0, 0, ui_col.fg);
+        gfx_pixel(0, 0, RGB565(48, 91, 128));
+        gfx_pixel(0, 0, ui_col.bg);
+    }
 	ui_draw_top(v, s, NULL, NULL);
 	if (s->large_text) {
 		draw_home_large(v, s);
@@ -2801,7 +2892,7 @@ void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
                     !v->vfo && !s->entry && !v->temporary) {
                         int zone_extra = ui_layout.large->h + ui_layout.medium->h - ui_layout.small->h;
                         int talk_extra = ui_layout.large->h - ui_layout.medium->h;
-                        int chips_extra = ui_layout.large->h - ui_layout.small->h;
+                        int chips_extra = ui_layout.large->h - ui_layout.small->h + 8;
                         int menu_extra = 0;
 
                         if (s->hints && s->toast == NULL)
@@ -2812,7 +2903,7 @@ void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
                         int spare = ui_layout.activity_h - reserve - extra - menu_extra;
 
                         if (spare >= 0 && menu_extra >= 0) {
-                                int offset = spare / 4;
+                                int offset = 0;
 
                                 ui_layout.zone_y += offset;
                                 ui_layout.channel_y += offset + zone_extra;
@@ -2829,8 +2920,14 @@ void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
                 }
 
                 draw_place(v, s);
-                draw_talk(v, s->label_first);
-                draw_chips(v, s);
+                if (!(ui_theme == UI_THEME_LIGHT &&
+                      gfx_bpp() != 1 &&
+                      ui_layout.zone_y >= 0 &&
+                      !v->vfo && !s->entry &&
+                      !v->temporary)) {
+                    draw_talk(v, s->label_first);
+                    draw_chips(v, s);
+                }
                 if (ui_layout.sep_y >= 0)
                         gfx_hline(0, ui_layout.sep_y, gfx_width(), ui_col.line);
                 draw_activity(v, s);
