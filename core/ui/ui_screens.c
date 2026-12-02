@@ -805,8 +805,19 @@ void ui_draw_hint(const char *text, bool toast)
 		color_t edge = RGB565(48, 91, 128);
 		gfx_hline(0, L->hint_y, w, edge);
 		gfx_vline(w / 2, L->hint_y, gfx_height() - L->hint_y, edge);
-		gfx_text(f, (w / 2 - gfx_text_width(f, "OK Menu")) / 2, L->hint_y, "OK Menu", fg);
-		gfx_text(f, w / 2 + (w - w / 2 - gfx_text_width(f, "* Quick")) / 2, L->hint_y, "* Quick", fg);
+		const font_t *mf = f;
+             int mh = gfx_height() - L->hint_y;
+
+             // APX V0.5: larger, vertically centered soft keys.
+             if (mh >= L->medium->h + 4 &&
+                 gfx_text_width(L->medium, "OK Menu") <= w / 2 - 4 &&
+                 gfx_text_width(L->medium, "* Quick") <= w / 2 - 4)
+                     mf = L->medium;
+
+             int my = L->hint_y + (mh - mf->h) / 2;
+
+             gfx_text(mf, (w / 2 - gfx_text_width(mf, "OK Menu")) / 2, my, "OK Menu", fg);
+		gfx_text(mf, w / 2 + (w - w / 2 - gfx_text_width(mf, "* Quick")) / 2, my, "* Quick", fg);
 		return;
 	}
 
@@ -1064,34 +1075,51 @@ static void draw_place(const radio_view_t *v, const ui_state_t *s)
 	char buf[40], fit[40];
 	sbuf_t b;
 
-	// APX V0.3: full-width channel name, channel number retained beside zone.
-	if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1 && L->zone_y >= 0 &&
-	    !v->vfo && !s->entry && !v->temporary) {
-		sb_init(&b, buf, sizeof buf);
-		sb_u32(&b, v->channel_number, 1);
-		int nw = gfx_text_width(L->small, buf);
-		gfx_text(L->small, 0, L->zone_y, buf, ui_col.dim);
-		int room = w - 2 * (nw + 2);
-		if (room > 0) {
-			const font_t *zf = L->small;
-                        if (L->channel_y - L->zone_y >= L->medium->h &&
-                            gfx_text_width(L->medium, v->zone_name) <= room)
-                                zf = L->medium;
+	// APX V0.5: centered zone, channel number and channel name.
+        if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1 && L->zone_y >= 0 &&
+            !v->vfo && !s->entry && !v->temporary) {
+                const font_t *zf = L->medium;
+                int room = w - 4;
+                int zone_h = L->channel_y - L->zone_y;
+                bool separate = zone_h >= zf->h + L->small->h;
 
+                if (separate) {
                         gfx_text_fit(zf, v->zone_name, room, fit, sizeof fit);
                         gfx_text(zf, (w - gfx_text_width(zf, fit)) / 2,
                                  L->zone_y, fit, ui_col.fg);
-		}
-		const font_t *nf = L->large;
-		if (gfx_text_width(nf, v->ch.name) > w - 4) nf = L->medium;
-		if (gfx_text_width(nf, v->ch.name) > w - 4) nf = L->small;
-		gfx_text_fit(nf, v->ch.name, w - 4, fit, sizeof fit);
-		gfx_text(nf, (w - gfx_text_width(nf, fit)) / 2,
-			 L->channel_y + (L->large->h - nf->h) / 2, fit, ui_col.fg);
-		return;
-	}
 
-	if (L->zone_y >= 0) {
+                        sb_init(&b, buf, sizeof buf);
+                        sb_str(&b, "CH ");
+                        sb_u32(&b, v->channel_number, 1);
+                        gfx_text(L->small,
+                                 (w - gfx_text_width(L->small, buf)) / 2,
+                                 L->zone_y + zf->h, buf, ui_col.dim);
+                } else {
+                        sb_init(&b, buf, sizeof buf);
+                        sb_u32(&b, v->channel_number, 1);
+                        int nw = gfx_text_width(L->small, buf);
+                        gfx_text(L->small, 0, L->zone_y, buf, ui_col.dim);
+                        int avail = w - 2 * (nw + 2);
+                        if (avail > 0) {
+                                if (zone_h < zf->h)
+                                        zf = L->small;
+                                gfx_text_fit(zf, v->zone_name, avail, fit, sizeof fit);
+                                gfx_text(zf, (w - gfx_text_width(zf, fit)) / 2,
+                                         L->zone_y, fit, ui_col.fg);
+                        }
+                }
+
+                const font_t *nf = L->large;
+                if (gfx_text_width(nf, v->ch.name) > room) nf = L->medium;
+                if (gfx_text_width(nf, v->ch.name) > room) nf = L->small;
+                gfx_text_fit(nf, v->ch.name, room, fit, sizeof fit);
+                gfx_text(nf, (w - gfx_text_width(nf, fit)) / 2,
+                         L->channel_y + (L->large->h - nf->h) / 2,
+                         fit, ui_col.fg);
+                return;
+        }
+
+if (L->zone_y >= 0) {
 		// Zone (or VFO and its step) left, position in the zone right
 		char right[16];
 		sb_init(&b, right, sizeof right);
@@ -1788,7 +1816,7 @@ static void draw_talk_dmr(const radio_view_t *v, bool label_first)
 
 	int w = gfx_width();
 
-        // APX V0.4: centered DMR group target.
+        // APX V0.5: larger centered DMR group target.
         if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1 &&
             !v->vfo && !d->reply_active && !d->target_private &&
             !v->ch.rx_only && !d->sfr_rpt && d->active &&
@@ -1797,8 +1825,13 @@ static void draw_talk_dmr(const radio_view_t *v, bool label_first)
                 sb_init(&b, buf, sizeof buf);
                 sb_str(&b, "TG ");
                 sb_u32(&b, d->target_id, 1);
-                gfx_text_fit(f, buf, w, fit, sizeof fit);
-                gfx_text(f, (w - gfx_text_width(f, fit)) / 2,
+                const font_t *tf = f;
+                if (L->chips_y - L->talk_y >= L->large->h &&
+                    gfx_text_width(L->large, buf) <= w - 4)
+                        tf = L->large;
+
+                gfx_text_fit(tf, buf, w - 4, fit, sizeof fit);
+                gfx_text(tf, (w - gfx_text_width(tf, fit)) / 2,
                          L->talk_y, fit, ui_col.fg);
                 return;
         }
@@ -1948,7 +1981,7 @@ static void draw_chips_dmr(const radio_view_t *v, const ui_state_t *s)
 	const font_t *f = L->small;
 	char buf[40];
 	sbuf_t b;
-	// APX V0.4: center standard DMR channel information.
+	// APX V0.5: larger centered DMR channel information.
         if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1 &&
             !v->vfo && !v->dmr.rmo &&
             !v->dmr.hear_all && !s->hear_all &&
@@ -1966,9 +1999,14 @@ static void draw_chips_dmr(const radio_view_t *v, const ui_state_t *s)
                 sb_u32(&b, v->dmr.active ? v->dmr.cc : v->ch.color_code, 1);
                 sb_str(&b, "  ");
                 sb_str(&b, ui_power_name(v->power, v->ch.tx_hz));
-                int width = gfx_text_width(f, buf);
+                const font_t *cf = f;
+                if (L->activity_y - L->chips_y >= L->medium->h + 2 &&
+                    gfx_text_width(L->medium, buf) <= gfx_width() - 4)
+                        cf = L->medium;
+
+                int width = gfx_text_width(cf, buf);
                 if (width <= gfx_width()) {
-                        gfx_text(f, (gfx_width() - width) / 2,
+                        gfx_text(cf, (gfx_width() - width) / 2,
                                  L->chips_y, buf, ui_col.fg);
                         return;
                 }
@@ -2638,20 +2676,38 @@ void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
 		draw_home_large(v, s);
 	} else {
                 ui_layout_t saved_layout = ui_layout;
-                int extra = ui_layout.medium->h - ui_layout.small->h;
 
-                // APX V0.4: expand the zone row on normal Home.
+                // APX V0.5: expanded and centered Home layout.
                 if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1 &&
-                    ui_layout.zone_y >= 0 && !v->vfo &&
-                    !s->entry && !v->temporary && extra > 0 &&
-                    ui_layout.activity_h >= extra + 2 * ui_layout.small->h) {
-                        ui_layout.channel_y += extra;
-                        ui_layout.talk_y += extra;
-                        ui_layout.chips_y += extra;
-                        if (ui_layout.sep_y >= 0)
-                                ui_layout.sep_y += extra;
-                        ui_layout.activity_y += extra;
-                        ui_layout.activity_h -= extra;
+                    gfx_width() >= 220 && ui_layout.zone_y >= 0 &&
+                    !v->vfo && !s->entry && !v->temporary) {
+                        int zone_extra = ui_layout.medium->h;
+                        int talk_extra = ui_layout.large->h - ui_layout.medium->h;
+                        int chips_extra = ui_layout.medium->h - ui_layout.small->h;
+                        int menu_extra = 0;
+
+                        if (s->hints && s->toast == NULL)
+                                menu_extra = 34 - ui_layout.small->h;
+
+                        int extra = zone_extra + talk_extra + chips_extra;
+                        int reserve = 3 * ui_layout.small->h;
+                        int spare = ui_layout.activity_h - reserve - extra - menu_extra;
+
+                        if (spare >= 0 && menu_extra >= 0) {
+                                int offset = spare / 2;
+
+                                ui_layout.zone_y += offset;
+                                ui_layout.channel_y += offset + zone_extra;
+                                ui_layout.talk_y += offset + zone_extra;
+                                ui_layout.chips_y += offset + zone_extra + talk_extra;
+
+                                if (ui_layout.sep_y >= 0)
+                                        ui_layout.sep_y += offset + extra;
+
+                                ui_layout.activity_y += offset + extra;
+                                ui_layout.activity_h -= offset + extra + menu_extra;
+                                ui_layout.hint_y -= menu_extra;
+                        }
                 }
 
                 draw_place(v, s);
@@ -2660,10 +2716,13 @@ void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
                 if (ui_layout.sep_y >= 0)
                         gfx_hline(0, ui_layout.sep_y, gfx_width(), ui_col.line);
                 draw_activity(v, s);
+                ui_draw_banner(s);
+                ui_draw_bottom(s, home_hint(v, s));
                 ui_layout = saved_layout;
-	}
-	ui_draw_banner(s);
-	ui_draw_bottom(s, home_hint(v, s));
+                return;
+    }
+    ui_draw_banner(s);
+    ui_draw_bottom(s, home_hint(v, s));
 }
 
 #if CONFIG_DUAL_WATCH
