@@ -483,6 +483,20 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 			gfx_text(f, rx, ty, pct, bc);
 		}
 		int bh = f->ascent - 2 < 5 ? 5 : f->ascent - 2;
+
+                // APX V0.4: larger battery and signal icons.
+                if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1 &&
+                    !titled && w >= 220 && st == RS_IDLE &&
+                    !s->locked && !s->unread &&
+                    !s->scanning && !v->monitor &&
+                    ty + f->ascent - bh >= 3 &&
+                    rx - (bh + 2) * 2 - 2 -
+                    (bh + 6) - f->w / 2 >= x + 6 * f->w) {
+#if CONFIG_GPS
+                        if (s->gps == UI_GPS_NONE)
+#endif
+                                bh += 2;
+                }
 		int bw = bh * 2;
 		if (!s->no_battery) {
 			rx -= bw + 2;
@@ -1059,9 +1073,14 @@ static void draw_place(const radio_view_t *v, const ui_state_t *s)
 		gfx_text(L->small, 0, L->zone_y, buf, ui_col.dim);
 		int room = w - 2 * (nw + 2);
 		if (room > 0) {
-			gfx_text_fit(L->small, v->zone_name, room, fit, sizeof fit);
-			gfx_text(L->small, (w - gfx_text_width(L->small, fit)) / 2,
-				 L->zone_y, fit, ui_col.fg);
+			const font_t *zf = L->small;
+                        if (L->channel_y - L->zone_y >= L->medium->h &&
+                            gfx_text_width(L->medium, v->zone_name) <= room)
+                                zf = L->medium;
+
+                        gfx_text_fit(zf, v->zone_name, room, fit, sizeof fit);
+                        gfx_text(zf, (w - gfx_text_width(zf, fit)) / 2,
+                                 L->zone_y, fit, ui_col.fg);
 		}
 		const font_t *nf = L->large;
 		if (gfx_text_width(nf, v->ch.name) > w - 4) nf = L->medium;
@@ -1768,7 +1787,23 @@ static void draw_talk_dmr(const radio_view_t *v, bool label_first)
 	color_t c = ui_col.fg;
 
 	int w = gfx_width();
-	// the reply window's icon inverted, so it stands out on a monochrome display as well. No space after either icon,
+
+        // APX V0.4: centered DMR group target.
+        if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1 &&
+            !v->vfo && !d->reply_active && !d->target_private &&
+            !v->ch.rx_only && !d->sfr_rpt && d->active &&
+            (v->ch.kind == CODEPLUG_KIND_NONE ||
+             codeplug_kind_built(v->ch.kind))) {
+                sb_init(&b, buf, sizeof buf);
+                sb_str(&b, "TG ");
+                sb_u32(&b, d->target_id, 1);
+                gfx_text_fit(f, buf, w, fit, sizeof fit);
+                gfx_text(f, (w - gfx_text_width(f, fit)) / 2,
+                         L->talk_y, fit, ui_col.fg);
+                return;
+        }
+
+        // the reply window's icon inverted, so it stands out on a monochrome display as well. No space after either icon,
 	// on purpose: the glyph's own blank column (or the inverted cell) sets it apart, and the space is one more
 	// character of the label on a small display
 	int x = d->reply_active ? gfx_text_bg(f, 0, L->talk_y, GLYPH_REPLY, ui_col.bg, ui_col.warn)
@@ -1913,7 +1948,33 @@ static void draw_chips_dmr(const radio_view_t *v, const ui_state_t *s)
 	const font_t *f = L->small;
 	char buf[40];
 	sbuf_t b;
-	// Timeslot and color code, each with the dot when it is a temporary change
+	// APX V0.4: center standard DMR channel information.
+        if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1 &&
+            !v->vfo && !v->dmr.rmo &&
+            !v->dmr.hear_all && !s->hear_all &&
+            !s->privacy && !v->dmr.privacy &&
+            !(v->temp & (RADIO_TEMP_CC | RADIO_TEMP_TS)) &&
+            v->power == channel_power(v)
+#if CONFIG_DMR_ROAMING
+            && v->roam.state == RROAM_STATE_OFF
+#endif
+            ) {
+                sb_init(&b, buf, sizeof buf);
+                sb_str(&b, "TS");
+                sb_u32(&b, v->dmr.ts ? v->dmr.ts : v->ch.timeslot, 1);
+                sb_str(&b, "  CC");
+                sb_u32(&b, v->dmr.active ? v->dmr.cc : v->ch.color_code, 1);
+                sb_str(&b, "  ");
+                sb_str(&b, ui_power_name(v->power, v->ch.tx_hz));
+                int width = gfx_text_width(f, buf);
+                if (width <= gfx_width()) {
+                        gfx_text(f, (gfx_width() - width) / 2,
+                                 L->chips_y, buf, ui_col.fg);
+                        return;
+                }
+        }
+
+        // Timeslot and color code, each with the dot when it is a temporary change
 	int x = 0;
 	for (int k = 0; k < 2; k++) {
 		bool temp = (v->temp & (k ? RADIO_TEMP_CC : RADIO_TEMP_TS)) != 0;
@@ -2018,6 +2079,8 @@ static void draw_last_heard(const radio_view_t *v, const ui_state_t *s, int y)
 	char who[24], where[48], fit[48];
 	sbuf_t b;
 	if (d->last_ms == 0) {
+                if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1)
+                        return;
 		gfx_text(sm, 0, y + (ui_layout.activity_h - sm->h) / 2, TR(EMPTY_NO_CALLS_HEARD, "No calls heard yet"),
 			ui_col.dim);	// centered
 		return;
@@ -2574,12 +2637,30 @@ void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
 	if (s->large_text) {
 		draw_home_large(v, s);
 	} else {
-		draw_place(v, s);
-		draw_talk(v, s->label_first);
-		draw_chips(v, s);
-		if (ui_layout.sep_y >= 0)
-			gfx_hline(0, ui_layout.sep_y, gfx_width(), ui_col.line);
-		draw_activity(v, s);
+                ui_layout_t saved_layout = ui_layout;
+                int extra = ui_layout.medium->h - ui_layout.small->h;
+
+                // APX V0.4: expand the zone row on normal Home.
+                if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1 &&
+                    ui_layout.zone_y >= 0 && !v->vfo &&
+                    !s->entry && !v->temporary && extra > 0 &&
+                    ui_layout.activity_h >= extra + 2 * ui_layout.small->h) {
+                        ui_layout.channel_y += extra;
+                        ui_layout.talk_y += extra;
+                        ui_layout.chips_y += extra;
+                        if (ui_layout.sep_y >= 0)
+                                ui_layout.sep_y += extra;
+                        ui_layout.activity_y += extra;
+                        ui_layout.activity_h -= extra;
+                }
+
+                draw_place(v, s);
+                draw_talk(v, s->label_first);
+                draw_chips(v, s);
+                if (ui_layout.sep_y >= 0)
+                        gfx_hline(0, ui_layout.sep_y, gfx_width(), ui_col.line);
+                draw_activity(v, s);
+                ui_layout = saved_layout;
 	}
 	ui_draw_banner(s);
 	ui_draw_bottom(s, home_hint(v, s));
