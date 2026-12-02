@@ -1081,7 +1081,17 @@ static void draw_place(const radio_view_t *v, const ui_state_t *s)
                 const font_t *zf = L->medium;
                 int room = w - 4;
                 int zone_h = L->channel_y - L->zone_y;
-                bool separate = zone_h >= zf->h + L->small->h;
+                const font_t *cnf = L->small;
+
+                if (zone_h >= L->large->h + L->medium->h &&
+                    gfx_text_width(L->large, v->zone_name) <= room) {
+                        zf = L->large;
+                        cnf = L->medium;
+                } else if (zone_h >= L->medium->h * 2) {
+                        cnf = L->medium;
+                }
+
+                bool separate = zone_h >= zf->h + cnf->h;
 
                 if (separate) {
                         gfx_text_fit(zf, v->zone_name, room, fit, sizeof fit);
@@ -1091,8 +1101,8 @@ static void draw_place(const radio_view_t *v, const ui_state_t *s)
                         sb_init(&b, buf, sizeof buf);
                         sb_str(&b, "CH ");
                         sb_u32(&b, v->channel_number, 1);
-                        gfx_text(L->small,
-                                 (w - gfx_text_width(L->small, buf)) / 2,
+                        gfx_text(cnf,
+                                 (w - gfx_text_width(cnf, buf)) / 2,
                                  L->zone_y + zf->h, buf, ui_col.dim);
                 } else {
                         sb_init(&b, buf, sizeof buf);
@@ -2000,9 +2010,12 @@ static void draw_chips_dmr(const radio_view_t *v, const ui_state_t *s)
                 sb_str(&b, "  ");
                 sb_str(&b, ui_power_name(v->power, v->ch.tx_hz));
                 const font_t *cf = f;
+                if (L->activity_y - L->chips_y >= L->large->h + 2 &&
+                    gfx_text_width(L->large, buf) <= gfx_width() - 4)
+                        cf = L->large;
                 if (L->activity_y - L->chips_y >= L->medium->h + 2 &&
                     gfx_text_width(L->medium, buf) <= gfx_width() - 4)
-                        cf = L->medium;
+                        if (cf != L->large) cf = L->medium;
 
                 int width = gfx_text_width(cf, buf);
                 if (width <= gfx_width()) {
@@ -2410,7 +2423,93 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 
 	// The monitor open on a quiet channel shows the meter too: what the receiver hears with nothing to open the squelch
 	bool meter = v->state == RS_RX || (v->state == RS_IDLE && v->monitor && v->ch.mode != RADIO_MODE_DMR);
-	switch (meter ? RS_RX : v->state) {
+	// APX V0.5.1: keep the Home screen during DMR calls.
+#if CONFIG_DMR
+    if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1 &&
+        dmr_call_screen(v) && L->activity_h >= 3 * sm->h + 2) {
+        const radio_dmr_view_t *d = &v->dmr;
+        bool tx = v->state == RS_TX;
+        const char *label = tx ? "TRANSMITTING" : "RECEIVING";
+
+        if (tx) {
+            switch (d->state) {
+            case RDMR_TX_WAIT:
+                label = d->rmo && !d->repeater_up ?
+                    "WAKING RPT" : "WAITING";
+                break;
+            case RDMR_TX_ENDING:
+                label = "ENDING";
+                break;
+            case RDMR_TX_PERMIT:
+                label = "ADMITTED";
+                break;
+            default:
+                break;
+            }
+        } else if (d->call.emergency) {
+            label = "EMERGENCY";
+        }
+
+        const font_t *bf = L->medium;
+        if (gfx_text_width(bf, label) > w - 4 ||
+            L->activity_h < bf->h + 2 * sm->h + 2)
+            bf = sm;
+
+        gfx_fill(0, y, w, bf->h, ui_col.tx);
+        gfx_text(bf, (w - gfx_text_width(bf, label)) / 2,
+                 y, label, ui_col.pill_fg);
+
+        y += bf->h + 2;
+        sb_init(&b, buf, sizeof buf);
+
+        if (tx) {
+            sb_mmss(&b, v->tx_elapsed_ms / 1000u);
+            if (v->tot_s) {
+                sb_str(&b, " / ");
+                sb_mmss(&b, v->tot_s);
+            }
+        } else {
+            sb_caller(&b, &d->call);
+        }
+
+        const font_t *af = L->medium;
+        if (gfx_text_width(L->large, buf) <= w - 4 &&
+            y + L->large->h + sm->h <= L->hint_y)
+            af = L->large;
+        if (gfx_text_width(af, buf) > w - 4 ||
+            y + af->h + sm->h > L->hint_y)
+            af = sm;
+
+        gfx_text_fit(af, buf, w - 4, fit, sizeof fit);
+        gfx_text(af, (w - gfx_text_width(af, fit)) / 2,
+                 y, fit, ui_col.fg);
+
+        y += af->h;
+
+        if (y + sm->h <= L->hint_y) {
+            sb_init(&b, buf, sizeof buf);
+
+            if (tx) {
+                sb_str(&b, "Release PTT to stop");
+            } else if (d->state == RDMR_RX_OTHER) {
+                sb_str(&b, d->call.encrypted ?
+                    "Encrypted: not played" :
+                    "Other TG: not played");
+            } else if (!d->codec) {
+                sb_str(&b, "No codec: voice off");
+            } else {
+                sb_call_dst(&b, &d->call);
+            }
+
+            gfx_text_fit(sm, buf, w - 4, fit, sizeof fit);
+            gfx_text(sm, (w - gfx_text_width(sm, fit)) / 2,
+                     y, fit, ui_col.dim);
+        }
+        return;
+    }
+#endif
+
+    switch (meter ? RS_RX : v->state) {
 	case RS_RX: {
 #if CONFIG_AIR
 		air_call_t ac;
@@ -2512,7 +2611,8 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 #endif
 #if CONFIG_DMR
 		if (v->ch.mode == RADIO_MODE_DMR && v->dmr.active) {
-			draw_last_heard(v, s, y);	// hear all shows as "All" in the chips and in the hint
+			if (ui_theme != UI_THEME_LIGHT || gfx_bpp() == 1)
+                            draw_last_heard(v, s, y);	// hear all shows as "All" in the chips and in the hint
 			break;
 		}
 #endif
@@ -2587,7 +2687,21 @@ static const char *home_hint(const radio_view_t *v, const ui_state_t *s)
 #endif
 	if (v->vfo)
 		return TR(HOME_HINT_VFO, "0-9 freq  * Quick  Up/Dn");
-	return s->home_hint != NULL ? s->home_hint : TR(HOME_HINT_MENU_QUICK, "OK Menu  * Quick");
+	if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1 &&
+        s->home_hint != NULL) {
+        static char apx_hint[32];
+        const char *caller = strstr(s->home_hint, "  # ");
+        if (caller != NULL) {
+            size_t n = (size_t)(caller - s->home_hint);
+            if (n >= sizeof apx_hint)
+                n = sizeof apx_hint - 1;
+            memcpy(apx_hint, s->home_hint, n);
+            apx_hint[n] = 0;
+            return apx_hint;
+        }
+    }
+
+    return s->home_hint != NULL ? s->home_hint : TR(HOME_HINT_MENU_QUICK, "OK Menu  * Quick");
 }
 
 // The largest font no taller than room in which text fits the width (at least the medium font), trying each of the
@@ -2662,7 +2776,11 @@ void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
 #endif
 #if CONFIG_DMR
 	ui_st_dmr_off = s->dmr_off;
-	if (dmr_call_screen(v)) {
+	if (dmr_call_screen(v) &&
+        (ui_theme != UI_THEME_LIGHT || gfx_bpp() == 1 ||
+         gfx_width() < 220 || ui_layout.zone_y < 0 ||
+         s->large_text || v->vfo || s->entry || v->temporary ||
+         ui_layout.activity_h < 3 * ui_layout.small->h + 2)) {
 		draw_dmr_call(v, s);
 		ui_draw_banner(s);
 		if (s->toast != NULL)
@@ -2681,20 +2799,20 @@ void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
                 if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1 &&
                     gfx_width() >= 220 && ui_layout.zone_y >= 0 &&
                     !v->vfo && !s->entry && !v->temporary) {
-                        int zone_extra = ui_layout.medium->h;
+                        int zone_extra = ui_layout.large->h + ui_layout.medium->h - ui_layout.small->h;
                         int talk_extra = ui_layout.large->h - ui_layout.medium->h;
-                        int chips_extra = ui_layout.medium->h - ui_layout.small->h;
+                        int chips_extra = ui_layout.large->h - ui_layout.small->h;
                         int menu_extra = 0;
 
                         if (s->hints && s->toast == NULL)
                                 menu_extra = 34 - ui_layout.small->h;
 
                         int extra = zone_extra + talk_extra + chips_extra;
-                        int reserve = 3 * ui_layout.small->h;
+                        int reserve = ui_layout.medium->h + ui_layout.large->h + ui_layout.small->h + 4;
                         int spare = ui_layout.activity_h - reserve - extra - menu_extra;
 
                         if (spare >= 0 && menu_extra >= 0) {
-                                int offset = spare / 2;
+                                int offset = spare / 4;
 
                                 ui_layout.zone_y += offset;
                                 ui_layout.channel_y += offset + zone_extra;
