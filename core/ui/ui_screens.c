@@ -784,6 +784,18 @@ void ui_draw_hint(const char *text, bool toast)
 		return;
 	}
 	gfx_fill(0, L->hint_y, w, gfx_height() - L->hint_y, bg);
+	if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1 &&
+	    strcmp(text, "OK Menu  * Quick") == 0 &&
+	    gfx_text_width(f, "OK Menu") <= w / 2 - 4 &&
+	    gfx_text_width(f, "* Quick") <= w / 2 - 4) {
+		color_t edge = RGB565(48, 91, 128);
+		gfx_hline(0, L->hint_y, w, edge);
+		gfx_vline(w / 2, L->hint_y, gfx_height() - L->hint_y, edge);
+		gfx_text(f, (w / 2 - gfx_text_width(f, "OK Menu")) / 2, L->hint_y, "OK Menu", fg);
+		gfx_text(f, w / 2 + (w - w / 2 - gfx_text_width(f, "* Quick")) / 2, L->hint_y, "* Quick", fg);
+		return;
+	}
+
 	if (gfx_bpp() == 1)
 		gfx_hline(0, L->hint_y, w, ui_col.line);
 	// The longest alternate whose groups fit side by side (or the shortest there is)
@@ -1038,6 +1050,28 @@ static void draw_place(const radio_view_t *v, const ui_state_t *s)
 	char buf[40], fit[40];
 	sbuf_t b;
 
+	// APX V0.3: full-width channel name, channel number retained beside zone.
+	if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1 && L->zone_y >= 0 &&
+	    !v->vfo && !s->entry && !v->temporary) {
+		sb_init(&b, buf, sizeof buf);
+		sb_u32(&b, v->channel_number, 1);
+		int nw = gfx_text_width(L->small, buf);
+		gfx_text(L->small, 0, L->zone_y, buf, ui_col.dim);
+		int room = w - 2 * (nw + 2);
+		if (room > 0) {
+			gfx_text_fit(L->small, v->zone_name, room, fit, sizeof fit);
+			gfx_text(L->small, (w - gfx_text_width(L->small, fit)) / 2,
+				 L->zone_y, fit, ui_col.fg);
+		}
+		const font_t *nf = L->large;
+		if (gfx_text_width(nf, v->ch.name) > w - 4) nf = L->medium;
+		if (gfx_text_width(nf, v->ch.name) > w - 4) nf = L->small;
+		gfx_text_fit(nf, v->ch.name, w - 4, fit, sizeof fit);
+		gfx_text(nf, (w - gfx_text_width(nf, fit)) / 2,
+			 L->channel_y + (L->large->h - nf->h) / 2, fit, ui_col.fg);
+		return;
+	}
+
 	if (L->zone_y >= 0) {
 		// Zone (or VFO and its step) left, position in the zone right
 		char right[16];
@@ -1235,6 +1269,15 @@ static void draw_talk(const radio_view_t *v, bool label_first)
 		sb_str(&b, TEXT_ALT_CLOSE);
 	}
 	// Too wide: shorter text, never a smaller font
+	if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1 && !v->vfo) {
+		char centered[40];
+		int aw = arrow ? gfx_text_width(f, GLYPH_ARROW) : 0;
+		gfx_text_fit(f, buf, gfx_width() - aw, centered, sizeof centered);
+		int cx = (gfx_width() - aw - gfx_text_width(f, centered)) / 2;
+		if (arrow) cx = gfx_text(f, cx, L->talk_y, GLYPH_ARROW, ui_col.dim);
+		gfx_text(f, cx, L->talk_y, centered, c);
+		return;
+	}
 	int x = arrow ? gfx_text(f, 0, L->talk_y, GLYPH_ARROW, ui_col.dim) : 0;	// no space, on purpose: as on DMR's talk line
 	char fit[40];
 	gfx_text_fit(f, buf, gfx_width() - x, fit, sizeof fit);
@@ -2385,6 +2428,7 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 				sb_str(&b, TR(ACTIVITY_BODY_LAST, "Last activity "));
 				sb_age(&b, s->now_ms - v->last_rx_ms);
 			} else {
+				if (ui_theme != UI_THEME_LIGHT || gfx_bpp() == 1)
 				sb_str(&b, TR(ACTIVITY_EMPTY, "No activity yet"));
 			}
 		}
@@ -2393,7 +2437,8 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 			sb_str(&b, TR(ACTIVITY_BODY_LAST, "Last activity "));
 			sb_age(&b, s->now_ms - v->last_rx_ms);
 		} else {
-			sb_str(&b, TR(ACTIVITY_EMPTY, "No activity yet"));
+			if (ui_theme != UI_THEME_LIGHT || gfx_bpp() == 1)
+				sb_str(&b, TR(ACTIVITY_EMPTY, "No activity yet"));
 		}
 #endif
 		bool mon = v->monitor && L->activity_h >= 2 * sm->h;
