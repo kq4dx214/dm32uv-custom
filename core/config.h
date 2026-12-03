@@ -346,6 +346,10 @@
 #define CONFIG_P25			0
 #endif
 // NXDN conventional voice (core/nxdn, docs/spec/nxdn.md). AIR is on with any air-framed mode
+#ifndef CONFIG_DSTAR
+#define CONFIG_DSTAR 0
+#endif
+
 #ifndef CONFIG_NXDN
 #define CONFIG_NXDN			0
 #endif

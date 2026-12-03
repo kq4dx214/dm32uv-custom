@@ -155,6 +155,11 @@ mbeTest: mbeTest.c $(MBE) $(wildcard $(CORE)/mbe/*.h) $(CORE)/dsp/fxp.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ mbeTest.c $(MBE) -lm
 
 # The 2400 bit/s front end (core/mbe/mbe2400*): its frame, FEC and quantizer, and the test voice set through it
+# DX25 D-STAR frame encoder
+TESTS += dstarFrameTest
+dstarFrameTest: dstarFrameTest.c $(CORE)/dstar/dstar_frame.c $(CORE)/dstar/dstar_frame.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ dstarFrameTest.c $(CORE)/dstar/dstar_frame.c
+
 TESTS   += mbe2400Test
 mbe2400Test: mbe2400Test.c $(MBE) $(MBE2400) $(FEC) $(wildcard $(CORE)/mbe/*.h) $(CORE)/dsp/fxp.h
 	$(CC) $(CFLAGS) -Wshadow -DCONFIG_MBE2400=1 -o $@ mbe2400Test.c $(MBE) $(MBE2400) $(FEC) -lm
@@ -271,6 +276,7 @@ run: $(TESTS)
 	./mbeTest | tail -1
 	./imbeEncTest | tail -1
 	./mbe2400Test | tail -1
+	./dstarFrameTest
 	for v in $(VOICE_SETS); do ./imbeVoiceGen --check $(VOICE)/$$v.pcm $(VOICE)/$$v.imbe || exit 1; done
 	./airSoftmodemTest | tail -1
 	./p25EngineTest
