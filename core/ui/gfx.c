@@ -735,6 +735,26 @@ int gfx_text(const font_t *f, int x, int y, const char *s, color_t fg)
 	return text(f, x, y, s, fg, false, 0);
 }
 
+#if CONFIG_FONT_AA
+/* APX V0.7: sample original glyph coverage safely. */
+static unsigned apx_font_sample(const font_t *f,
+    const uint8_t *g, int bytes, int rows,
+    int col, int r)
+{
+    if (col < 0 || col >= f->w || r < 0 || r >= rows)
+        return 0;
+
+    const uint8_t *line = g + r * bytes;
+
+    if (f->bpp == 2)
+        return (line[col >> 2] >>
+                (6 - 2 * (col & 3))) & 3u;
+
+    return (line[col >> 3] &
+            (0x80u >> (col & 7))) ? 3u : 0u;
+}
+#endif
+
 /* APX V0.5.2: enlarged text using existing font data. */
 void gfx_text_scaled(const font_t *f, int x, int y,
                      const char *s, color_t fg, int scale)
@@ -757,6 +777,54 @@ void gfx_text_scaled(const font_t *f, int x, int y,
                      (f->ascent - 1) * scale, fg);
             continue;
         }
+
+        /* APX V0.7: weighted 2x font interpolation. */
+#if CONFIG_FONT_AA
+        if (scale == 2 && bpp != 1) {
+            for (int r = -1; r <= rows; r++) {
+                for (int col = 0; col < f->w; col++) {
+                    unsigned a = apx_font_sample(
+                        f, g, bytes, rows, col, r);
+
+                    for (int dy = 0; dy < 2; dy++) {
+                        for (int dx = 0; dx < 2; dx++) {
+                            int nx = col + (dx ? 1 : -1);
+                            int ny = r + (dy ? 1 : -1);
+
+                            unsigned h = apx_font_sample(
+                                f, g, bytes, rows, nx, r);
+                            unsigned v = apx_font_sample(
+                                f, g, bytes, rows, col, ny);
+                            unsigned d = apx_font_sample(
+                                f, g, bytes, rows, nx, ny);
+
+                            unsigned coverage =
+                                (9u*a + 3u*h + 3u*v +
+                                 d + 8u) / 16u;
+
+                            int gy = (top + r)*2 + dy;
+                            if (gy < 0 || gy >= f->h*2)
+                                continue;
+
+                            int xx = x + col*2 + dx + ox;
+                            int yy = y + gy + oy;
+
+                            if (!coverage ||
+                                xx < clip_x0 || xx >= clip_x1 ||
+                                yy < clip_y0 || yy >= clip_y1)
+                                continue;
+
+                            if (coverage == 3)
+                                span(xx, xx + 1, yy, fg);
+                            else
+                                edge_pixel(xx, yy, fg, coverage);
+                        }
+                    }
+                }
+            }
+            continue;
+        }
+#endif
 
         for (int r = 0; r < rows; r++, g += bytes) {
             for (int col = 0; col < f->w; col++) {
