@@ -45,3 +45,6 @@ BOARD_NOT_WRITTEN += NET_USRP	# USRP's 8 kHz PCM both ways needs more than the h
 
 # DX25 experimental D-STAR software vocoder
 CONFIG_MBE2400 ?= y
+
+# DX25 experimental D-STAR modem diagnostics
+CONFIG_AIR_RAW ?= y
