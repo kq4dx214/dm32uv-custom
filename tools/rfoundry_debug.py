@@ -115,6 +115,19 @@ AIR_FIT = {0x1: "rx", 0x2: "tx", 0x4: "soft", 0x8: "shape_approx", 0x10: "dev_ap
 AIR_CHUNK_FLAGS = {0x1: "gap", 0x2: "free_run", 0x4: "slot", 0x8: "no_signal"}
 # Profiles by name (hal_air.h air_profile_t). p25: conventional P25 Phase 1 C4FM (core/p25/p25_rx.c)
 AIR_PROFILES = {
+    "dstar-raw": {
+        "sym_rate": 4800,
+        "levels": 2,
+        "shape": 2,
+        "shape_param": 50,
+        "dev_outer_hz": 1200,
+        "timing": 0,
+        "bw": 0,
+        "slot_syms": 0,
+        "sync_every_syms": 0,
+        "idle": 0x55,
+        "syncs": [],
+    },
     "p25": {"sym_rate": 4800, "levels": 4, "shape": 1, "shape_param": 20, "dev_outer_hz": 1800, "timing": 0, "bw": 0,
             "slot_syms": 0, "sync_every_syms": 864, "idle": 0x5F,
             "syncs": [{"id": 0, "nsyms": 24, "max_errs": 4, "flags": 0, "frame_at": 0,
