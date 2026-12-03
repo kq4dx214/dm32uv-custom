@@ -869,6 +869,39 @@ void ui_draw_hint(const char *text, bool toast)
 
 // --- boot splash ---
 
+// DX25 V0.8.1 custom power-on welcome.
+#include "dx25_welcome.inc"
+
+bool ui_draw_dx25_welcome(void)
+{
+    int w = gfx_width();
+    int h = gfx_height();
+
+    if (gfx_bpp() != 4 ||
+        w < DX25_WELCOME_W ||
+        h < DX25_WELCOME_H)
+        return false;
+
+    int x0 = (w - DX25_WELCOME_W) / 2;
+    int y0 = (h - DX25_WELCOME_H) / 2;
+    int stride = (DX25_WELCOME_W + 1) / 2;
+
+    gfx_clear(dx25_palette[dx25_bitmap[0] >> 4]);
+
+    for (int y = 0; y < DX25_WELCOME_H; y++) {
+        for (int x = 0; x < DX25_WELCOME_W; x++) {
+            uint8_t b = dx25_bitmap[y * stride + x / 2];
+            unsigned index = (x & 1) ? (b & 15u) : (b >> 4);
+
+            gfx_pixel(x0 + x, y0 + y,
+                      dx25_palette[index]);
+        }
+    }
+
+    return true;
+}
+
+
 // The mark: a hexagon with a skyline behind a handheld radio, signal arcs either side of its antenna. It is drawn
 // per pixel from shapes laid out on a 1024 grid (hex radius 482, center 512,512), so it scales to every display class
 // with no bitmap. Six flat colors fit the 16-entry palette of a 4 bpp panel. On a 1 bpp panel the hexagon is solid ink
@@ -1069,6 +1102,28 @@ static void draw_chips_dmr(const radio_view_t *v, const ui_state_t *s);
 #endif
 
 /* APX V0.5.2: large, centered channel name. */
+/* DX25 V0.8.1: native anti-aliased channel fonts. */
+static void draw_dx25_text(const font_t *f, int x, int y,
+                           const char *s, color_t fg)
+{
+#if CONFIG_FONT_AA
+    const font_t *native = NULL;
+
+    if (f->w == 8 && f->h == 16)
+        native = &font_dx25_14x28;
+    else if (f->w == 12 && f->h == 24)
+        native = &font_dx25_21x42;
+    else if (f->w == 16 && f->h == 32)
+        native = &font_dx25_28x56;
+
+    if (native != NULL && gfx_bpp() != 1) {
+        gfx_text(native, x, y, s, fg);
+        return;
+    }
+#endif
+    gfx_text_apx(f, x, y, s, fg);
+}
+
 static void draw_apx_name(const char *name, int top, int bottom)
 {
     const ui_layout_t *L = &ui_layout;
@@ -1107,7 +1162,7 @@ static void draw_apx_name(const char *name, int top, int bottom)
                 int y = top + (height - actual_h) / 2;
 
                 if (scale == 2)
-                    gfx_text_apx(f, x, y, name,
+                    draw_dx25_text(f, x, y, name,
                                     ui_col.fg);
                 else
                     gfx_text(f, x, y, name, ui_col.fg);
@@ -1142,9 +1197,9 @@ static void draw_apx_name(const char *name, int top, int bottom)
             int y = top + (height - 2 * actual_h - 2) / 2;
 
             if (scale == 2) {
-                gfx_text_apx(f, (w - a) / 2, y,
+                draw_dx25_text(f, (w - a) / 2, y,
                                 first, ui_col.fg);
-                gfx_text_apx(f, (w - b) / 2, y + actual_h + 2,
+                draw_dx25_text(f, (w - b) / 2, y + actual_h + 2,
                                 second, ui_col.fg);
             } else {
                 gfx_text(f, (w - a) / 2, y,
@@ -3050,7 +3105,7 @@ void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
                         int spare = ui_layout.activity_h - reserve - extra - menu_extra;
 
                         if (spare >= 0 && menu_extra >= 0) {
-                                int offset = spare > 8 ? 4 : spare / 2;
+                                int offset = spare > 12 ? 12 : spare;
 
                                 ui_layout.zone_y += offset;
                                 ui_layout.channel_y += offset + zone_extra;

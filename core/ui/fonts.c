@@ -11,6 +11,16 @@
 #define FONT(var, n, N, bpp) \
 	const font_t var = { N##_W, N##_H, N##_ASCENT, N##_MISSING, bpp, FONT_LATIN1 && N##_LATIN1, n##_bits, n##_index }
 
+#if CONFIG_FONT_AA
+#include "fonts/dx25_14x28.inc"
+#include "fonts/dx25_21x42.inc"
+#include "fonts/dx25_28x56.inc"
+
+FONT(font_dx25_14x28, dx25_14x28, DX25_14X28, 2);
+FONT(font_dx25_21x42, dx25_21x42, DX25_21X42, 2);
+FONT(font_dx25_28x56, dx25_28x56, DX25_28X56, 2);
+#endif
+
 #include "fonts/spleen_5x8.inc"
 FONT(font_5x8, spleen_5x8, SPLEEN_5X8, 1);
 

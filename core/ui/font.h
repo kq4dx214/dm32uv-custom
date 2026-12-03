@@ -46,6 +46,13 @@ typedef struct {
 } font_t;
 
 extern const font_t font_5x8, font_6x12, font_8x16, font_12x24;
+
+#if CONFIG_FONT_AA
+extern const font_t font_dx25_14x28;
+extern const font_t font_dx25_21x42;
+extern const font_t font_dx25_28x56;
+#endif
+
 #if CONFIG_FONT_XL
 extern const font_t font_16x32;
 #define FONT_LARGEST	(&font_16x32)
