@@ -3066,7 +3066,9 @@ void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
                     draw_talk(v, s->label_first);
                     draw_chips(v, s);
                 }
-                if (ui_layout.sep_y >= 0)
+                if (ui_layout.sep_y >= 0 &&
+                    !(ui_theme == UI_THEME_LIGHT &&
+                      gfx_bpp() != 1))
                         gfx_hline(0, ui_layout.sep_y, gfx_width(), ui_col.line);
                 draw_activity(v, s);
                 ui_draw_banner(s);
