@@ -2541,6 +2541,10 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
         gfx_text(bf, (w - gfx_text_width(bf, label)) / 2,
                  y, label, ui_col.pill_fg);
 
+        /* APX V0.6: no DMR transmit timer or PTT message. */
+        if (tx)
+            return;
+
         y += bf->h + 2;
         sb_init(&b, buf, sizeof buf);
 
@@ -2552,6 +2556,50 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
             }
         } else {
             sb_caller(&b, &d->call);
+
+            /* APX V0.6: separate callsign and name. */
+            if (d->call.src_name[0] != '\0' &&
+                d->state == RDMR_RX &&
+                d->codec && !d->call.encrypted &&
+                !d->call.emergency) {
+                char *space = strchr(buf, ' ');
+                if (space != NULL) {
+                    bool letter = false, digit = false;
+                    bool valid = true;
+                    for (char *q = buf; q < space; q++) {
+                        if ((*q >= 'A' && *q <= 'Z') ||
+                            (*q >= 'a' && *q <= 'z'))
+                            letter = true;
+                        else if (*q >= '0' && *q <= '9')
+                            digit = true;
+                        else
+                            valid = false;
+                    }
+                    if (valid && letter && digit &&
+                        space - buf >= 3 &&
+                        space - buf <= 7 &&
+                        y + L->large->h + sm->h <= L->hint_y) {
+                        *space++ = '\0';
+                        while (*space == ' ')
+                            space++;
+                        if (*space &&
+                            gfx_text_width(L->large, buf) <= w - 4) {
+                            gfx_text(L->large,
+                                (w - gfx_text_width(L->large, buf)) / 2,
+                                y, buf, ui_col.fg);
+                            y += L->large->h;
+                            gfx_text_fit(sm, space, w - 4,
+                                         fit, sizeof fit);
+                            gfx_text(sm,
+                                (w - gfx_text_width(sm, fit)) / 2,
+                                y, fit, ui_col.fg);
+                            return;
+                        }
+                        sb_init(&b, buf, sizeof buf);
+                        sb_caller(&b, &d->call);
+                    }
+                }
+            }
         }
 
         const font_t *af = L->medium;
@@ -2588,6 +2636,80 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
                      y, fit, ui_col.dim);
         }
         return;
+    }
+#endif
+
+    /* APX V0.6: clean FM receive activity. */
+    if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1 &&
+        w >= 220 && L->zone_y >= 0 &&
+        !v->vfo && !s->entry && !v->temporary &&
+        !s->large_text && !v->monitor &&
+        v->ch.mode == RADIO_MODE_FM &&
+        v->state == RS_RX &&
+        L->activity_h >= L->medium->h) {
+        const char *label = "RECEIVING";
+        const font_t *bf = L->medium;
+        gfx_fill(0, y, w, bf->h, ui_col.tx);
+        gfx_text(bf, (w - gfx_text_width(bf, label)) / 2,
+                 y, label, ui_col.pill_fg);
+        return;
+    }
+
+    /* APX V0.6: clean FM and P25 voice transmit display. */
+    if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1 &&
+        w >= 220 && L->zone_y >= 0 &&
+        !v->vfo && !s->entry && !v->temporary &&
+        !s->large_text &&
+        (v->ch.mode == RADIO_MODE_FM ||
+         (v->ch.mode == RADIO_MODE_P25 &&
+          (v->ch.kind == CODEPLUG_KIND_NONE || v->ch.kind == CODEPLUG_KIND_P25))) &&
+        v->state == RS_TX &&
+        !v->aprs_tx && !sending_data(v) &&
+        v->dtmf_digits[0] == 0 &&
+        L->activity_h >= L->medium->h) {
+        const char *label = "TRANSMITTING";
+        const font_t *bf = L->medium;
+        gfx_fill(0, y, w, bf->h, ui_col.tx);
+        gfx_text(bf, (w - gfx_text_width(bf, label)) / 2,
+                 y, label, ui_col.pill_fg);
+        return;
+    }
+
+    /* APX V0.6: clean conventional P25 receive display. */
+#if CONFIG_P25 && CONFIG_AIR
+    if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1 &&
+        w >= 220 && L->zone_y >= 0 &&
+        !v->vfo && !s->entry && !v->temporary &&
+        !s->large_text && !v->monitor &&
+        v->ch.mode == RADIO_MODE_P25 &&
+        (v->ch.kind == CODEPLUG_KIND_NONE || v->ch.kind == CODEPLUG_KIND_P25) &&
+        v->state == RS_RX &&
+        L->activity_h >= L->medium->h + sm->h + 2) {
+        air_call_t ac;
+        if (air_call(v, &ac) && ac.played &&
+            !ac.enc && !ac.unit) {
+            const char *label = "RECEIVING";
+            const font_t *bf = L->medium;
+            gfx_fill(0, y, w, bf->h, ui_col.tx);
+            gfx_text(bf, (w - gfx_text_width(bf, label)) / 2,
+                     y, label, ui_col.pill_fg);
+            y += bf->h + 2;
+
+            if (ac.src != 0) {
+                sb_init(&b, buf, sizeof buf);
+                sb_u32(&b, ac.src, 1);
+                const font_t *af = L->large;
+                if (gfx_text_width(af, buf) > w - 4 ||
+                    y + af->h > L->hint_y)
+                    af = L->medium;
+                if (y + af->h > L->hint_y)
+                    af = sm;
+                gfx_text_fit(af, buf, w - 4, fit, sizeof fit);
+                gfx_text(af, (w - gfx_text_width(af, fit)) / 2,
+                         y, fit, ui_col.fg);
+            }
+            return;
+        }
     }
 #endif
 
@@ -2707,7 +2829,15 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 				sb_str(&b, aprs_v.last_msg_from);
 				sb_str(&b, " ");
 				sb_age(&b, s->now_ms - aprs_v.last_msg_ms);
-			} else if (v->last_rx_ms) {
+			} else if (v->last_rx_ms &&
+       !(ui_theme == UI_THEME_LIGHT &&
+         gfx_bpp() != 1 &&
+         w >= 220 && L->zone_y >= 0 &&
+         !v->vfo && !s->entry &&
+         !v->temporary && !s->large_text &&
+         !v->monitor &&
+         (v->ch.mode == RADIO_MODE_FM ||
+          v->ch.mode == RADIO_MODE_P25))) {
 				sb_str(&b, TR(ACTIVITY_BODY_LAST, "Last activity "));
 				sb_age(&b, s->now_ms - v->last_rx_ms);
 			} else {
@@ -2716,7 +2846,15 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 			}
 		}
 #else
-		if (v->last_rx_ms) {
+		if (v->last_rx_ms &&
+       !(ui_theme == UI_THEME_LIGHT &&
+         gfx_bpp() != 1 &&
+         w >= 220 && L->zone_y >= 0 &&
+         !v->vfo && !s->entry &&
+         !v->temporary && !s->large_text &&
+         !v->monitor &&
+         (v->ch.mode == RADIO_MODE_FM ||
+          v->ch.mode == RADIO_MODE_P25))) {
 			sb_str(&b, TR(ACTIVITY_BODY_LAST, "Last activity "));
 			sb_age(&b, s->now_ms - v->last_rx_ms);
 		} else {

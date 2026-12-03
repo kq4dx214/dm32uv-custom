@@ -766,6 +766,21 @@ void gfx_text_scaled(const font_t *f, int x, int y,
                     (g[col >> 3] &
                     (0x80u >> (col & 7))) ? 3u : 0u;
 
+                /* APX V0.6: preserve font edge coverage. */
+#if CONFIG_FONT_AA
+                if (a != 0 && a != 3 && bpp != 1) {
+                    for (int dy = 0; dy < scale; dy++) {
+                        for (int dx = 0; dx < scale; dx++) {
+                            int xx = x + col * scale + dx + ox;
+                            int yy = y + (top + r) * scale + dy + oy;
+                            if (xx >= clip_x0 && xx < clip_x1 &&
+                                yy >= clip_y0 && yy < clip_y1)
+                                edge_pixel(xx, yy, fg, a);
+                        }
+                    }
+                    continue;
+                }
+#endif
                 if (a >= 2)
                     gfx_fill(x + col * scale,
                              y + (top + r) * scale,
