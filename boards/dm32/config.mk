@@ -48,3 +48,7 @@ CONFIG_MBE2400 ?= y
 
 # DX25 experimental D-STAR modem diagnostics
 CONFIG_AIR_RAW ?= y
+# DX25 experimental mode configuration
+CONFIG_NXDN ?= n
+CONFIG_DSTAR ?= n
+BOARD_NOT_WRITTEN += DSTAR
