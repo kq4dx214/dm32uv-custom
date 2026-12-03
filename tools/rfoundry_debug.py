@@ -857,7 +857,9 @@ class DebugLink:
     def air_tx_data(self, syms, nsyms, last=False):
         """Queue one chunk; the queue's free chunks after it, or None when it was full (try again)"""
         try:
+            print(f"[TX {time.monotonic():.3f}] DATA request: {nsyms} symbols, last={last}", flush=True)
             r = self.request(AIR, bytes([AIR_OP_TX_DATA, AIR_TX_LAST if last else 0, nsyms]) + syms, busy_wait=0)[1]
+            print(f"[TX {time.monotonic():.3f}] DATA acknowledged: space={r[0]}", flush=True)
         except DebugLinkError as e:
             if e.status == ST_BUSY:
                 return None
@@ -866,7 +868,9 @@ class DebugLink:
 
     def air_tx_key(self, max_ms=0):
         """The radio core keys the transmitter (its checks, the lowest power); refused or unavailable raise"""
+        print(f"[TX {time.monotonic():.3f}] KEY request: {max_ms} ms", flush=True)
         self.request(AIR, struct.pack("<BH", AIR_OP_TX_KEY, max_ms))
+        print(f"[TX {time.monotonic():.3f}] KEY acknowledged", flush=True)
 
     def air_tx_end(self):
         self.request(AIR, bytes([AIR_OP_TX_END]))
@@ -2940,40 +2944,61 @@ def cmd_air(link, a):
         if not chunks:
             return 2
         max_ms = a.max_ms or min(30000, 1000 + nsyms * 1000 // 4800)
-        sent, keyed = 0, False
-        deadline = time.monotonic() + max_ms / 1000 + 2
-        while sent < len(chunks) and time.monotonic() < deadline:
-            syms, n = chunks[sent]
-            space = link.air_tx_data(syms[:(n + 3) // 4], n, last=sent == len(chunks) - 1)
-            if space is None:
-                if not keyed:
-                    break           # the queue full before the key: key now
-                time.sleep(0.005)
-                continue
-            sent += 1
-            if not keyed and (space == 0 or sent == len(chunks)):
-                link.air_tx_key(max_ms)
-                keyed = True
-        if not keyed:
-            link.air_tx_key(max_ms)
-        while sent < len(chunks) and time.monotonic() < deadline:
-            syms, n = chunks[sent]
-            if link.air_tx_data(syms[:(n + 3) // 4], n, last=sent == len(chunks) - 1) is None:
-                time.sleep(0.005)
-            else:
+        try:
+            sent, keyed = 0, False
+            deadline = time.monotonic() + max_ms / 1000 + 2
+            while sent < len(chunks) and time.monotonic() < deadline:
+                syms, n = chunks[sent]
+                space = link.air_tx_data(syms[:(n + 3) // 4], n, last=sent == len(chunks) - 1)
+                if space is None:
+                    if not keyed:
+                        break           # the queue full before the key: key now
+                    time.sleep(0.005)
+                    continue
                 sent += 1
-        done0 = int(st.get("air.tx_done", "0"))
-        while time.monotonic() < deadline:
-            st = link.air_status()
-            if int(st.get("air.tx_done", "0")) > done0:
-                break
-            time.sleep(0.05)
-        else:
-            link.air_tx_abort()
-            print(f"air tx: no TX_DONE in time, aborted ({sent} of {len(chunks)} chunks)", file=sys.stderr)
-            return 1
-        print(f"{nsyms} symbols in {len(chunks)} chunks; underruns {st.get('air.tx_underruns')}, "
-              f"on air {(int(st['air.tx_done_us']) - int(st['air.tx_started_us'])) / 1000:.0f} ms")
+                if not keyed and (space == 0 or sent == len(chunks)):
+                    link.air_tx_key(max_ms)
+                    keyed = True
+            if not keyed:
+                link.air_tx_key(max_ms)
+            while sent < len(chunks) and time.monotonic() < deadline:
+                syms, n = chunks[sent]
+                if link.air_tx_data(syms[:(n + 3) // 4], n, last=sent == len(chunks) - 1) is None:
+                    time.sleep(0.005)
+                else:
+                    sent += 1
+            if sent != len(chunks):
+                raise RuntimeError(
+                    f"Incomplete TX: {sent} of {len(chunks)} chunks accepted"
+                )
+            done0 = int(st.get("air.tx_done", "0"))
+            underruns0 = int(st.get("air.tx_underruns", "0"))
+            while time.monotonic() < deadline:
+                st = link.air_status()
+                if int(st.get("air.tx_done", "0")) > done0:
+                    break
+                time.sleep(0.05)
+            else:
+                link.air_tx_abort()
+                print(f"air tx: no TX_DONE in time, aborted ({sent} of {len(chunks)} chunks)", file=sys.stderr)
+                raise RuntimeError("TX completion timeout")
+            underruns = int(st["air.tx_underruns"]) - underruns0
+            if underruns != 0:
+                raise RuntimeError(f"TX failed: {underruns} underrun events")
+            print(f"TX integrity PASS: {sent}/{len(chunks)} chunks accepted")
+            print(f"{nsyms} symbols in {len(chunks)} chunks; underruns {st.get('air.tx_underruns')}, "
+                  f"on air {(int(st['air.tx_done_us']) - int(st['air.tx_started_us'])) / 1000:.0f} ms")
+        except BaseException:
+            print("TX failed: attempting emergency cleanup", file=sys.stderr, flush=True)
+            try:
+                link.air_tx_abort()
+            except Exception as e:
+                print(f"Abort failed: {e}", file=sys.stderr)
+            try:
+                link.air_close()
+            except Exception as e:
+                print(f"Close failed: {e}", file=sys.stderr)
+            raise
     return 0
 
 
