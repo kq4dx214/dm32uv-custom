@@ -1100,11 +1100,15 @@ static void draw_apx_name(const char *name, int top, int bottom)
 
             if (tw <= room) {
                 int x = (w - tw) / 2;
-                int y = top + (height - h) / 2;
+                int actual_h = scale == 2 ? (f->h * 7 + 2) / 4 : f->h;
+                int actual_w = scale == 2 ?
+                    (int)strlen(name) * ((f->w * 7 + 2) / 4) : tw;
+                x = (w - actual_w) / 2;
+                int y = top + (height - actual_h) / 2;
 
                 if (scale == 2)
-                    gfx_text_scaled(f, x, y, name,
-                                    ui_col.fg, scale);
+                    gfx_text_apx(f, x, y, name,
+                                    ui_col.fg);
                 else
                     gfx_text(f, x, y, name, ui_col.fg);
                 return;
@@ -1130,17 +1134,22 @@ static void draw_apx_name(const char *name, int top, int bottom)
             if (a > room || b > room)
                 continue;
 
-            int y = top + (height - 2 * h - 2) / 2;
+            int actual_h = scale == 2 ? (f->h * 7 + 2) / 4 : f->h;
+            if (scale == 2) {
+                a = (int)strlen(first) * ((f->w * 7 + 2) / 4);
+                b = (int)strlen(second) * ((f->w * 7 + 2) / 4);
+            }
+            int y = top + (height - 2 * actual_h - 2) / 2;
 
             if (scale == 2) {
-                gfx_text_scaled(f, (w - a) / 2, y,
-                                first, ui_col.fg, scale);
-                gfx_text_scaled(f, (w - b) / 2, y + h + 2,
-                                second, ui_col.fg, scale);
+                gfx_text_apx(f, (w - a) / 2, y,
+                                first, ui_col.fg);
+                gfx_text_apx(f, (w - b) / 2, y + actual_h + 2,
+                                second, ui_col.fg);
             } else {
                 gfx_text(f, (w - a) / 2, y,
                          first, ui_col.fg);
-                gfx_text(f, (w - b) / 2, y + h + 2,
+                gfx_text(f, (w - b) / 2, y + actual_h + 2,
                          second, ui_col.fg);
             }
             return;
@@ -3041,7 +3050,7 @@ void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
                         int spare = ui_layout.activity_h - reserve - extra - menu_extra;
 
                         if (spare >= 0 && menu_extra >= 0) {
-                                int offset = 0;
+                                int offset = spare > 8 ? 4 : spare / 2;
 
                                 ui_layout.zone_y += offset;
                                 ui_layout.channel_y += offset + zone_extra;

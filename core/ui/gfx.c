@@ -858,6 +858,78 @@ void gfx_text_scaled(const font_t *f, int x, int y,
     }
 }
 
+/* APX V0.8: fractional 1.75x font rendering. */
+void gfx_text_apx(const font_t *f, int x, int y,
+                  const char *s, color_t fg)
+{
+#if CONFIG_FONT_AA
+    if (bpp != 1) {
+        int cw = (f->w * 7 + 2) / 4;
+        int ch = (f->h * 7 + 2) / 4;
+        int bytes = (f->w * f->bpp + 7) / 8;
+
+        for (; *s; s++, x += cw) {
+            if (*s == ' ')
+                continue;
+
+            int top, rows;
+            const uint8_t *g =
+                font_glyph(f, (uint8_t)*s, &top, &rows);
+
+            if (g == NULL) {
+                gfx_rect(x + 1, y + 1,
+                         cw - 2, ch - 2, fg);
+                continue;
+            }
+
+            for (int py = 0; py < ch; py++) {
+                int sy = ((2 * py + 1) * f->h * 128)
+                         / ch - 128;
+                int iy = (sy + 256) / 256 - 1;
+                unsigned fy = sy - iy * 256;
+
+                for (int px = 0; px < cw; px++) {
+                    int sx = ((2 * px + 1) * f->w * 128)
+                             / cw - 128;
+                    int ix = (sx + 256) / 256 - 1;
+                    unsigned fx = sx - ix * 256;
+
+                    unsigned a = apx_font_sample(
+                        f, g, bytes, rows, ix, iy - top);
+                    unsigned h = apx_font_sample(
+                        f, g, bytes, rows, ix + 1, iy - top);
+                    unsigned v = apx_font_sample(
+                        f, g, bytes, rows, ix, iy + 1 - top);
+                    unsigned d = apx_font_sample(
+                        f, g, bytes, rows, ix + 1, iy + 1 - top);
+
+                    unsigned coverage =
+                        (a * (256u-fx) * (256u-fy) +
+                         h * fx * (256u-fy) +
+                         v * (256u-fx) * fy +
+                         d * fx * fy + 32768u) / 65536u;
+
+                    int xx = x + px + ox;
+                    int yy = y + py + oy;
+
+                    if (!coverage ||
+                        xx < clip_x0 || xx >= clip_x1 ||
+                        yy < clip_y0 || yy >= clip_y1)
+                        continue;
+
+                    if (coverage == 3)
+                        span(xx, xx + 1, yy, fg);
+                    else
+                        edge_pixel(xx, yy, fg, coverage);
+                }
+            }
+        }
+        return;
+    }
+#endif
+    gfx_text(f, x, y, s, fg);
+}
+
 int gfx_text_bg(const font_t *f, int x, int y, const char *s, color_t fg, color_t bg)
 {
 	return text(f, x, y, s, fg, true, bg);
