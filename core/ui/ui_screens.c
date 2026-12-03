@@ -1225,51 +1225,24 @@ static void draw_place(const radio_view_t *v, const ui_state_t *s)
 	char buf[40], fit[40];
 	sbuf_t b;
 
-	// APX V0.5: centered zone, channel number and channel name.
+	// DX25 V0.9: centered zone and channel name.
         if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1 && L->zone_y >= 0 &&
             !v->vfo && !s->entry && !v->temporary) {
                 const font_t *zf = L->medium;
                 int room = w - 4;
                 int zone_h = L->channel_y - L->zone_y;
-                const font_t *cnf = L->small;
+                if (zone_h >= L->large->h &&
+                    gfx_text_width(L->large, v->zone_name) <= room)
+                    zf = L->large;
 
-                if (zone_h >= L->large->h + L->medium->h &&
-                    gfx_text_width(L->large, v->zone_name) <= room) {
-                        zf = L->large;
-                        cnf = L->medium;
-                } else if (zone_h >= L->medium->h * 2) {
-                        cnf = L->medium;
-                }
+                if (zone_h < zf->h)
+                    zf = L->small;
 
-                bool separate = zone_h >= zf->h + cnf->h;
+                gfx_text_fit(zf, v->zone_name, room, fit, sizeof fit);
+                gfx_text(zf, (w - gfx_text_width(zf, fit)) / 2,
+                         L->zone_y, fit, ui_col.fg);
 
-                if (separate) {
-                        gfx_text_fit(zf, v->zone_name, room, fit, sizeof fit);
-                        gfx_text(zf, (w - gfx_text_width(zf, fit)) / 2,
-                                 L->zone_y, fit, ui_col.fg);
-
-                        sb_init(&b, buf, sizeof buf);
-                        sb_str(&b, "CH ");
-                        sb_u32(&b, v->channel_number, 1);
-                        gfx_text(cnf,
-                                 (w - gfx_text_width(cnf, buf)) / 2,
-                                 L->zone_y + zf->h, buf, ui_col.dim);
-                } else {
-                        sb_init(&b, buf, sizeof buf);
-                        sb_u32(&b, v->channel_number, 1);
-                        int nw = gfx_text_width(L->small, buf);
-                        gfx_text(L->small, 0, L->zone_y, buf, ui_col.dim);
-                        int avail = w - 2 * (nw + 2);
-                        if (avail > 0) {
-                                if (zone_h < zf->h)
-                                        zf = L->small;
-                                gfx_text_fit(zf, v->zone_name, avail, fit, sizeof fit);
-                                gfx_text(zf, (w - gfx_text_width(zf, fit)) / 2,
-                                         L->zone_y, fit, ui_col.fg);
-                        }
-                }
-
-                draw_apx_name(v->ch.name,
+draw_apx_name(v->ch.name,
                       L->channel_y,
                       L->activity_y - 4);
         return;

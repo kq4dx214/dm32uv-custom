@@ -324,8 +324,8 @@ CONFIG_P25 ?= $(CONFIG_DMR)
 # NXDN conventional voice (core/nxdn, docs/spec/nxdn.md): 4800 and 9600 bit/s frames, the call layer and its engine
 # on the air interface, and the NXDN channel mode. Voice frames go to and from the vocoder the board already hosts for
 # DMR, through the DMR voice path; nothing of the vocoder is in it. Needs DMR
-CONFIG_NXDN ?= $(CONFIG_DMR)
-CONFIG_NXDN_SCRAMBLER ?= $(CONFIG_NXDN)
+CONFIG_NXDN ?= n
+CONFIG_NXDN_SCRAMBLER ?= n
 # The 2400 bit/s MBE voice codec (core/mbe/mbe2400*, docs/spec/mbe-2400.md), compatible with D-STAR's voice frames:
 # the encoder, the decoder and the frame's FEC on the MBE core. No mode uses the codec yet; the first one turns this on
 CONFIG_MBE2400 ?= n
