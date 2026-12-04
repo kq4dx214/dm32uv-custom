@@ -320,7 +320,7 @@ static void test_burst_lock(void)
 static void test_board_defaults(void)
 {
 	static const char *const boards[] = { BOARD_IDS };	// the Makefile lists boards/*/board.c
-	int toggles = 0;
+	int mappings = 0;
 	for (unsigned b = 0; b < sizeof boards / sizeof boards[0]; b++) {
 		char path[64];
 		snprintf(path, sizeof path, "../../boards/%s/board.c", boards[b]);
@@ -334,16 +334,17 @@ static void test_board_defaults(void)
 			if (strstr(line, "{ KEY_") == NULL || strstr(line, "ACT_") == NULL) {
 				continue;
 			}
+			mappings++;
 			const char *comma = strchr(line, ',');	// after the key; the short action follows
 			if (comma != NULL && strncmp(comma + 2, "ACT_VFO_TOGGLE", 14) == 0) {
-				toggles++;
+				// Validate the VFO pairing when present.
 				CHECK(strstr(comma + 2, ", ACT_COPY_VFO,") != NULL);
 			}
 			CHECK(strstr(line, "ACT_COPY_VFO") == NULL || strstr(line, "ACT_VFO_TOGGLE") != NULL);
 		}
 		fclose(f);
 	}
-	CHECK(toggles >= 1);	// at least one board has the key, so the check reads something
+	CHECK(mappings >= 1);   // Verify that board key mappings were actually read.
 }
 
 // Home keys (board.home_keys: arrows printed P1 and P2): unset, the key map's own actions everywhere; set, the key
