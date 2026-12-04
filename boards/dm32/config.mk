@@ -57,3 +57,8 @@ BOARD_NOT_WRITTEN += DSTAR  # Native D-STAR radio engine is incomplete
 # DX25 firmware footprint optimization
 # English-only interface
 CONFIG_LANG_ES ?= n
+
+# DX25 Optimization V0.2 - disable IP networking
+# Retain serial CPS, hotspot, debug link and stub entry
+CONFIG_DMR_IP_GATEWAY ?= n
+CONFIG_NET_PPP ?= n
