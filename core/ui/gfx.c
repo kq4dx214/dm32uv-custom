@@ -886,13 +886,13 @@ void gfx_text_apx(const font_t *f, int x, int y,
                 int sy = ((2 * py + 1) * f->h * 128)
                          / ch - 128;
                 int iy = (sy + 256) / 256 - 1;
-                unsigned fy = sy - iy * 256;
+                unsigned frac_y = sy - iy * 256;
 
                 for (int px = 0; px < cw; px++) {
                     int sx = ((2 * px + 1) * f->w * 128)
                              / cw - 128;
                     int ix = (sx + 256) / 256 - 1;
-                    unsigned fx = sx - ix * 256;
+                    unsigned frac_x = sx - ix * 256;
 
                     unsigned a = apx_font_sample(
                         f, g, bytes, rows, ix, iy - top);
@@ -904,10 +904,10 @@ void gfx_text_apx(const font_t *f, int x, int y,
                         f, g, bytes, rows, ix + 1, iy + 1 - top);
 
                     unsigned coverage =
-                        (a * (256u-fx) * (256u-fy) +
-                         h * fx * (256u-fy) +
-                         v * (256u-fx) * fy +
-                         d * fx * fy + 32768u) / 65536u;
+                        (a * (256u-frac_x) * (256u-frac_y) +
+                         h * frac_x * (256u-frac_y) +
+                         v * (256u-frac_x) * frac_y +
+                         d * frac_x * frac_y + 32768u) / 65536u;
 
                     int xx = x + px + ox;
                     int yy = y + py + oy;
