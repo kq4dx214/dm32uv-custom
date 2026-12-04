@@ -2,6 +2,19 @@
 
 # Notes for coding agents
 
+## DX25 project scope
+
+DX25 is a DM32-only derivative of RadioFoundry, targeting the Baofeng DM-32UV.
+
+- Only BOARD=dm32 is supported.
+- Dedicated build and release infrastructure may explicitly name the target radio.
+- Exact-path exceptions in tools/generic_allow.txt document this project-specific policy.
+- Retain shared core, platform, HAL and driver architecture.
+- Preserve upstream licensing, attribution and clean-room requirements.
+- Preserve bootloader, codec and factory calibration data.
+- Experimental features must not compromise stable radio operation.
+
+
 ODR / OpenDigitalRadio is a legacy name for this project (now RadioFoundry).
 
 RadioFoundry is MIT-licensed firmware for DMR radios: one tree, many radios. The radios and their chips

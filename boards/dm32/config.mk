@@ -51,4 +51,5 @@ CONFIG_AIR_RAW ?= y
 # DX25 experimental mode configuration
 CONFIG_NXDN ?= n
 CONFIG_DSTAR ?= n
+BOARD_NOT_WRITTEN += DSTAR  # Native D-STAR radio engine is incomplete
 
