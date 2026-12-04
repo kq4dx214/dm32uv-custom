@@ -97,7 +97,10 @@ source = ["core/nxdn", "core/air", "core/fec", "core/radio/radio_nxdn.c", "core/
 switch = "NXDN_SCRAMBLER"
 spec = "docs/spec/nxdn.md"
 source = ["core/nxdn/nxdn_scramble.c", "core/nxdn/nxdn_call.c", "core/nxdn/nxdn_engine.c"]
-
+[feature.dstar]
+switch = "DSTAR"
+spec = "docs/spec/dstar-codeplug.md"
+source = ["core/dstar", "core/air", "core/mbe", "hal/hal_air.h"]
 [feature.mbe2400]
 switch = "MBE2400"
 spec = "docs/spec/mbe-2400.md"
