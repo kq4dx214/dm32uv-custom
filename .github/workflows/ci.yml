@@ -22,7 +22,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, dx25-ci-cleanup]
     paths:
       - "Makefile"
       - "AUTHORS"
