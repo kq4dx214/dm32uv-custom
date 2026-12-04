@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - dx25-dm32-only
+      - dx25-optimization
 
 permissions:
   contents: read

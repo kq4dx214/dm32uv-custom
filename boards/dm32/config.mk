@@ -53,3 +53,7 @@ CONFIG_NXDN ?= n
 CONFIG_DSTAR ?= n
 BOARD_NOT_WRITTEN += DSTAR  # Native D-STAR radio engine is incomplete
 
+
+# DX25 firmware footprint optimization
+# English-only interface
+CONFIG_LANG_ES ?= n
