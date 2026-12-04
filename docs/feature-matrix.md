@@ -65,10 +65,10 @@ is `tools/bringup.py list --radio <id>`.
 | `dmr_gps` | not recorded |
 | `dmr_emergency` | not recorded |
 | `dmr_roaming` | not recorded |
-| `dmr_trunk` | not recorded |
-| `dmr_trunk_tx` | not recorded |
-| `dmr_trunk_supl` | not recorded |
-| `dmr_trunk_gw` | not recorded |
+| `dmr_trunk` | off |
+| `dmr_trunk_tx` | off |
+| `dmr_trunk_supl` | off |
+| `dmr_trunk_gw` | off |
 | `voice_capture` | off |
 | `dmr_signaling` | not recorded |
 | `vfo` | not recorded |
@@ -124,25 +124,25 @@ is `tools/bringup.py list --radio <id>`.
 | `fault_trace` | not recorded |
 | `usb_network` | ✕ |
 | `usb_serial_request` | off |
-| `dmr_ip_gateway` | not recorded |
+| `dmr_ip_gateway` | off |
 | `dmr_tx_spacing` | not recorded |
 | `zone_share` | not recorded |
-| `dmr_control_station` | not recorded |
-| `net_tcp` | not recorded |
-| `net_kiss` | not recorded |
-| `net_http` | not recorded |
-| `net_http_gzip` | not recorded |
-| `net_webctl` | not recorded |
-| `net_rigctl` | not recorded |
+| `dmr_control_station` | off |
+| `net_tcp` | off |
+| `net_kiss` | off |
+| `net_http` | off |
+| `net_http_gzip` | off |
+| `net_webctl` | off |
+| `net_rigctl` | off |
 | `net_usrp` | not written |
-| `net_aprsis` | not recorded |
-| `mdns` | not recorded |
-| `tftp` | not recorded |
-| `tftp_iddb` | not recorded |
+| `net_aprsis` | off |
+| `mdns` | off |
+| `tftp` | off |
+| `tftp_iddb` | off |
 | `dmr_iddb` | not recorded |
 | `iddb_compact` | not recorded |
-| `snmp` | not recorded |
-| `net_ppp` | not recorded |
+| `snmp` | off |
+| `net_ppp` | off |
 | `ui_navigation` | not recorded |
 | `key_lock` | not recorded |
 | `channel_knob` | not recorded |
@@ -153,7 +153,7 @@ is `tools/bringup.py list --radio <id>`.
 | `font_xl` | not recorded |
 | `font_aa` | not recorded |
 | `font_big` | not recorded |
-| `lang_es` | not recorded |
+| `lang_es` | off |
 | `lang_it` | off |
 | `lang_fr` | off |
 | `lang_zh` | off |
@@ -214,28 +214,28 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `DMR_SIGNALING` | ● |
 | `DMR_EMERGENCY` | ● |
 | `DMR_ROAMING` | ● |
-| `DMR_TRUNK` | ● |
-| `DMR_TRUNK_TX` | ● |
-| `DMR_TRUNK_SUPL` | ● |
-| `DMR_TRUNK_GW` | ● |
+| `DMR_TRUNK` | ○ |
+| `DMR_TRUNK_TX` | ○ |
+| `DMR_TRUNK_SUPL` | ○ |
+| `DMR_TRUNK_GW` | ○ |
 | `VOICE_CAPTURE` | ○ |
-| `DMR_IP_GATEWAY` | ● |
+| `DMR_IP_GATEWAY` | ○ |
 | `ZONE_SHARE` | ● |
 | `DMR_UDP_COMPRESS` | ● |
-| `NET_TCP` | ● |
-| `NET_KISS` | ● |
-| `NET_HTTP` | ● |
-| `NET_HTTP_GZIP` | ● |
-| `NET_WEBCTL` | ● |
-| `NET_RIGCTL` | ● |
-| `NET_APRSIS` | ● |
+| `NET_TCP` | ○ |
+| `NET_KISS` | ○ |
+| `NET_HTTP` | ○ |
+| `NET_HTTP_GZIP` | ○ |
+| `NET_WEBCTL` | ○ |
+| `NET_RIGCTL` | ○ |
+| `NET_APRSIS` | ○ |
 | `NET_USRP` | … |
-| `MDNS` | ● |
-| `TFTP` | ● |
-| `TFTP_IDDB` | ● |
+| `MDNS` | ○ |
+| `TFTP` | ○ |
+| `TFTP_IDDB` | ○ |
 | `IDDB_COMPACT` | ● |
-| `DMR_CONTROL_STATION` | ● |
-| `SNMP` | ● |
+| `DMR_CONTROL_STATION` | ○ |
+| `SNMP` | ○ |
 | `SFR` | ● |
 | `SFR_DUALPATH_RX` | ● |
 | `SFR_CWID` | ● |
@@ -243,7 +243,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `USB` | ✕ |
 | `HOSTLINK` | ● |
 | `USB_NETWORK` | ✕ |
-| `NET_PPP` | ● |
+| `NET_PPP` | ○ |
 | `HOTSPOT` | ● |
 | `HOTSPOT_SPLIT` | ● |
 | `DEBUGLINK` | ● |
@@ -258,7 +258,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `FONT_XL` | ● |
 | `FONT_AA` | ● |
 | `FONT_BIG` | ● |
-| `LANG_ES` | ● |
+| `LANG_ES` | ○ |
 | `LANG_IT` | ○ |
 | `LANG_FR` | ○ |
 | `LANG_ZH` | ○ |
