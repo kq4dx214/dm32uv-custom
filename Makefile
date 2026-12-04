@@ -37,6 +37,10 @@ ifneq ($(filter-out test registry,$(or $(MAKECMDGOALS),all)),)
 $(error say which radio: make BOARD=<board>, one of: $(sort $(patsubst boards/%/board.mk,%,$(wildcard boards/*/board.mk))))
 endif
 else
+ifneq ($(BOARD),dm32)
+$(error DX25 supports only BOARD=dm32)
+endif
+
 include boards/$(BOARD)/board.mk
 # A release variant (config/variants/<name>.mk): a preset that turns features off. Read before the board's defaults,
 # so it wins over them and the command line wins over it. Empty: the full default build (docs/build-config.md)

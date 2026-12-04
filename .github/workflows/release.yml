@@ -86,7 +86,6 @@ jobs:
         # the [toolchain] ids of platform/*/platform.toml, with their names; a new platform on a toolchain listed here
         # needs no edit, a new toolchain gets an entry here and its set-up in .github/actions/toolchain
         include:
-          - { toolchain: arm, name: Arm }
           - { toolchain: csky, name: C-SKY }
     permissions:
       contents: read
@@ -121,7 +120,7 @@ jobs:
           set -u
           tools/ci.sh --quick --steps registry,host,bench,python,licenses
           rc=0
-          $RUN tools/ci.sh --quick --steps firmware --toolchain "$TOOLCHAIN" || rc=$?
+          $RUN tools/ci.sh --quick --steps firmware --board dm32 || rc=$?
           [ "$rc" != 3 ] || echo "::error::no $TOOLCHAIN compiler: the image ${RFOUNDRY_CSKY_IMAGE:-} isn't available on this runner (docs/dev/ci.md)"
           exit "$rc"
 

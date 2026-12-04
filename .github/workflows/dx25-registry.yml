@@ -1,0 +1,45 @@
+name: DX25 Registry Regeneration
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - dx25-dm32-only
+
+permissions:
+  contents: read
+
+jobs:
+  registry:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout DX25
+        uses: actions/checkout@v4
+
+      - name: Initialize submodules
+        run: tools/checkout-submodules.sh
+
+      - name: Regenerate DM32 registry
+        run: |
+          set -eu
+          python3 tools/boards.py list
+          python3 tools/boards.py json --for rfoundry --out tools/rfoundry/rfoundry/registry.json
+          python3 tools/boards.py docs
+
+      - name: Export generated changes
+        run: |
+          mkdir -p registry-output
+          git diff --binary > registry-output/dx25-registry.patch
+          git diff --stat
+
+      - name: Upload generated changes
+        uses: actions/upload-artifact@v4
+        with:
+          name: DX25-Registry
+          path: registry-output/
+
+      - name: Validate registry
+        run: |
+          python3 tools/boards.py check
+          python3 tools/boards.py docs --check

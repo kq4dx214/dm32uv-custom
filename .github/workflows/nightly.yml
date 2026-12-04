@@ -92,7 +92,6 @@ jobs:
         # the [toolchain] ids of platform/*/platform.toml, with their names; a new platform on a toolchain listed here
         # needs no edit, a new toolchain gets an entry here and its set-up in .github/actions/toolchain
         include:
-          - { toolchain: arm, name: Arm }
           - { toolchain: csky, name: C-SKY }
     permissions:
       contents: read
@@ -121,7 +120,7 @@ jobs:
         run: |
           set -u
           rc=0
-          $RUN tools/ci.sh --matrix --steps firmware --toolchain "$TOOLCHAIN" || rc=$?
+          $RUN tools/ci.sh --matrix --steps firmware --board dm32 || rc=$?
           if [ "$rc" = 3 ]; then
             echo "::notice::$TOOLCHAIN matrix skipped: the image ${RFOUNDRY_CSKY_IMAGE:-} isn't available on this runner (docs/dev/ci.md)"
             exit 0
