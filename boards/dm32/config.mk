@@ -62,3 +62,6 @@ CONFIG_LANG_ES ?= n
 # Retain serial CPS, hotspot, debug link and stub entry
 CONFIG_DMR_IP_GATEWAY ?= n
 CONFIG_NET_PPP ?= n
+
+# DX25 Optimization V0.3 - disable DMR Tier III trunking
+CONFIG_DMR_TRUNK ?= n
