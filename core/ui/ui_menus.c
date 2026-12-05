@@ -5491,7 +5491,7 @@ static const ui_scr_def_t trim_screen = {
 // image and the codec. From AUTHORS and platform/<platform>/THIRD_PARTY, through the header make generates
 // (tools/gen_about.py)
 
-static const char *const about_authors[] = RFOUNDRY_ABOUT_AUTHORS;
+
 static const char *const about_third[][2] = RFOUNDRY_ABOUT_THIRD_PARTY;
 static uint16_t about_first;	// first line shown
 static uint16_t about_max;	// the largest first line (from the last draw)
@@ -5518,7 +5518,7 @@ bool ui_about_busy(void)
 static void about_support(sbuf_t *b)
 {
 	sb_str(b, TR(ABOUT_LABEL_SOURCE, "Source: "));
-	sb_str(b, tr(support_source_text(support_source())));
+	sb_str(b, "DX25 Project");
 	sb_chr(b, '\n');
 	uint8_t d[SHA256_LEN];
 	uint32_t addr, len;
@@ -5559,7 +5559,7 @@ static const char *about_text(void)
 	// wider than the display and the release wrapped without its label. A release: its name, then the commit it was
 	// built from; any other build: the commit alone
 	sb_str(&b, TR(ABOUT_BODY_FIRMWARE, "Firmware: "));
-	sb_str(&b, "RadioFoundry\n");
+	sb_str(&b, "DX25\n");
 	if (RFOUNDRY_RELEASE[0] != '\0') {
 		sb_str(&b, TR(ABOUT_BODY_RELEASE, "Release: "));
 		sb_str(&b, RFOUNDRY_RELEASE);
@@ -5582,19 +5582,11 @@ static const char *about_text(void)
 	about_support(&b);
 #endif
 	sb_str(&b, TR(ABOUT_BODY_LICENSE, "License: "));
-	sb_str(&b, "MIT, (c) 2026 The RadioFoundry Authors\n");
-	// The authors (the copyright line above) are everyone who has contributed: too many to list here, so the page
-	// names the maintainers (AUTHORS) and says where the contributors are listed. One maintainer per line, in AUTHORS
-	// order: a comma-joined list wraps mid-name on every display
-	sb_str(&b, RFOUNDRY_ABOUT_AUTHOR_COUNT > 1 ? TR(ABOUT_BODY_MAINTAINERS, "Maintainers:") :
-		TR(ABOUT_BODY_MAINTAINER, "Maintainer:"));
-	for (unsigned i = 0; i < RFOUNDRY_ABOUT_AUTHOR_COUNT; i++) {
-		sb_chr(&b, RFOUNDRY_ABOUT_AUTHOR_COUNT > 1 ? '\n' : ' ');
-		sb_str(&b, about_authors[i]);
-	}
-	sb_chr(&b, '\n');
-	sb_str(&b, TR(ABOUT_BODY_CONTRIBUTORS, "Contributors:"));
-	sb_str(&b, "\ngithub.com/radiofoundry");	// on its own line, as a maintainer is: it never wraps after the label
+	sb_str(&b, "MIT, (c) 2026 DX25\n");
+	sb_str(&b, "\nDX25 Project Team:\n");
+	sb_str(&b, "Justin T. Freeman KQ4DX\n");
+	sb_str(&b, "\nBased on RadioFoundry\n");
+	sb_str(&b, "(c) 2026 The RadioFoundry Authors");
 	for (unsigned i = 0; i < RFOUNDRY_ABOUT_THIRD_PARTY_COUNT; i++) {
 		sb_chr(&b, '\n');
 		sb_str(&b, about_third[i][0]);
