@@ -1171,6 +1171,20 @@ def variant_problems(bid, d, boards, bad):
                 bad("hardware.variants %s: %s=%s is not a build option value of %s" % (v["code"], n, val, runs["board"]))
 
 
+def check_board_identity(bid, d, orders, tocalls, bad):
+    """Validate board order and APRS identifier uniqueness."""
+    if d["order"] in orders:
+        bad("order %d is also the %s's" % (d["order"], orders[d["order"]]))
+    orders.setdefault(d["order"], bid)
+    # "0" is the host tests' (no radio); the registry lists each character with its radio, so one never moves
+    if not re.fullmatch(r"[1-9A-Z]", d["aprs_tocall"]):
+        bad("aprs_tocall %r: one character, 1-9 or A-Z" % d["aprs_tocall"])
+    elif d["aprs_tocall"] in tocalls:
+        bad("aprs_tocall %r is also the %s's" % (d["aprs_tocall"], tocalls[d["aprs_tocall"]]))
+    else:
+        tocalls[d["aprs_tocall"]] = bid
+
+
 def check(root=ROOT):
     """Every problem found, as strings (empty: the registry is consistent)."""
     problems = []
@@ -1232,16 +1246,7 @@ def check(root=ROOT):
             bad("part_of %r is not a board" % d["part_of"])
         if not b.source_names:
             bad("no board_t definition with .name in boards/%s/*.c" % bid)
-        if d["order"] in orders:
-            bad("order %d is also the %s's" % (d["order"], orders[d["order"]]))
-        orders.setdefault(d["order"], bid)
-        # "0" is the host tests' (no radio); the registry lists each character with its radio, so one never moves
-        if not re.fullmatch(r"[1-9A-Z]", d["aprs_tocall"]):
-            bad("aprs_tocall %r: one character, 1-9 or A-Z" % d["aprs_tocall"])
-        elif d["aprs_tocall"] in tocalls:
-            bad("aprs_tocall %r is also the %s's" % (d["aprs_tocall"], tocalls[d["aprs_tocall"]]))
-        else:
-            tocalls[d["aprs_tocall"]] = bid
+        check_board_identity(bid, d, orders, tocalls, bad)
         fm = b.flash_map
         if b.codeplug() is None:
             bad("no hal_flash_map_t with openfw_eeprom and openfw_end in boards/%s/*.c" % bid)
@@ -2124,12 +2129,20 @@ def self_test():
         if load(tmp)[one].family["update_mode"]:
             broken(re.sub(r"(?ms)^steps = \[.*?^\]\n", "steps = []\n", good, count=1),
                    "an update mode without the steps into it", "flash.bootloader.steps is empty")
-        two = board_dirs(tmp)[1]
-        other = _tomllib().load(open(os.path.join(tmp, "boards", two, "board.toml"), "rb"))["order"]
-        broken(re.sub(r"(?m)^order = .*$", "order = %d" % other, good), "an order another board has", "also the")
-        other = _tomllib().load(open(os.path.join(tmp, "boards", two, "board.toml"), "rb"))["aprs_tocall"]
-        broken(re.sub(r"(?m)^aprs_tocall = .*$", 'aprs_tocall = "%s"' % other, good), "an APRS tocall another board has",
-               "also the")
+        # Synthetic identities exercise duplicate checks without another build target.
+        orders, tocalls, errors = {}, {}, []
+        check_board_identity("fixture-a", {"order": 1, "aprs_tocall": "A"},
+                             orders, tocalls, errors.append)
+        ok(not errors, "check accepts the first board identity")
+        check_board_identity("fixture-b", {"order": 1, "aprs_tocall": "B"},
+                             orders, tocalls, errors.append)
+        ok(any("order 1 is also the" in e for e in errors),
+           "check finds an order another board has")
+        errors.clear()
+        check_board_identity("fixture-c", {"order": 2, "aprs_tocall": "A"},
+                             orders, tocalls, errors.append)
+        ok(any("aprs_tocall" in e and "also the" in e for e in errors),
+           "check finds an APRS tocall another board has")
         broken(re.sub(r"(?m)^aprs_tocall = .*$", 'aprs_tocall = "0"', good), "the host tests' APRS tocall", "1-9 or A-Z")
         fm_c = [os.path.join(tmp, "boards", one, f) for f, text in _c_sources(os.path.join(tmp, "boards", one))
                 if "hal_flash_map_t" in text]

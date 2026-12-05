@@ -407,6 +407,7 @@ for f in sys.argv[1:]:
 		if RFOUNDRY_SITE_FIXTURES="$OUT/site-tests" site/tests/run.sh > "$OUT/site-tests.log" 2>&1; then
 			ok "web flasher tests: $(grep -E '^. pass' "$OUT/site-tests.log" | sed 's/^. //') against rfoundry"
 		else
+			grep -n -A35 -E "^not ok " "$OUT/site-tests.log" || true
 			tail -30 "$OUT/site-tests.log"
 			bad "web flasher tests (see $OUT/site-tests.log)"
 		fi
