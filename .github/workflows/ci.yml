@@ -35,6 +35,7 @@ on:
       - "hal/**"
       - "platform/**"
       - "tests/**"
+      - "site/**"
       - "third_party/**"
       - "tools/**"
       - "LICENSES/**"
