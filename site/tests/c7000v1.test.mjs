@@ -35,16 +35,16 @@ function v1Of(v2) {
 test("a version 1 slot is rebuilt as the version 2 slot hrc7000_codec.py writes, and installed", async () => {
 	const fx = json("c7000.json").v2;
 	const want = bin("c7000_slot_v2.bin");
-	const c = { ...C, codec_maps: { [fx.map.profile]: fx.map }, boards: { ...C.boards, db25d: { ...C.boards.db25d, run: fx.run } } };
+	const c = { ...C, codec_maps: { [fx.map.profile]: fx.map }, boards: { ...C.boards, dm32: { ...C.boards.dm32, run: fx.run } } };
 	const old = v1Of(want);
-	assert.equal(await c7.parseSlot(c, "db25d", old), null, "the firmware's format refuses it");
-	assert.ok(equal(await upgradeSlot(c, "db25d", old), want), "rebuilt as the version 2 slot");
-	const d = await c7.decide(c, "db25d", { movedSlot: await upgradeSlot(c, "db25d", old) });
+	assert.equal(await c7.parseSlot(c, "dm32", old), null, "the firmware's format refuses it");
+	assert.ok(equal(await upgradeSlot(c, "dm32", old), want), "rebuilt as the version 2 slot");
+	const d = await c7.decide(c, "dm32", { movedSlot: await upgradeSlot(c, "dm32", old) });
 	assert.equal(d.mode, "write");
 	assert.equal(d.source, "moved");
-	assert.equal(await upgradeSlot({ ...c, codec_maps: {} }, "db25d", old), null, "no map: not rebuilt");
-	assert.equal(await upgradeSlot(c, "db25d", want), null, "a version 2 slot is left to parseSlot");
+	assert.equal(await upgradeSlot({ ...c, codec_maps: {} }, "dm32", old), null, "no map: not rebuilt");
+	assert.equal(await upgradeSlot(c, "dm32", want), null, "a version 2 slot is left to parseSlot");
 	const bad = old.slice();
 	bad[200] ^= 1;
-	assert.equal(await upgradeSlot(c, "db25d", bad), null, "a damaged slot is not rebuilt");
+	assert.equal(await upgradeSlot(c, "dm32", bad), null, "a damaged slot is not rebuilt");
 });

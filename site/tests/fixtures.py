@@ -308,7 +308,7 @@ def c7000(out, rng):
 			   "tables_sha256": prof["tables_sha256"], "tables_head_crc": prof["tables_head_crc"],
 			   "entries": [prof["entries"][k] for k in dc.ENTRIES], "stock_file": None},
 	       "found": {"code": found["code"][0] - dc.PROGMEM_BASE, "tables": found["tables"][0] - dc.PROGMEM_BASE}}
-	# a slot (hrc7000_codec.test_slot: a synthetic DB25-D codec with a map), the code window it was made for
+	# a slot (hrc7000_codec.test_slot: a synthetic DM32 codec with a map), the code window it was made for
 	slot2, windows, moved_crc, m = dc.test_slot()
 	with open(os.path.join(out, "c7000_slot_v2.bin"), "wb") as f:
 		f.write(slot2)

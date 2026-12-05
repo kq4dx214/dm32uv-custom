@@ -734,24 +734,24 @@ test("factory calibration: the first page of the stock codeplug area with the pr
 test("a codec with a map gets hrc7000_codec.py's slot; a version 1 slot or a build without a map is refused", async () => {
 	const fx = json("c7000.json").v2;
 	const want = bin("c7000_slot_v2.bin");
-	const c = { ...C, codec_maps: { [fx.map.profile]: fx.map }, boards: { ...C.boards, db25d: { ...C.boards.db25d, run: fx.run } } };
-	const r = await c7.parseSlot(c, "db25d", want);
+	const c = { ...C, codec_maps: { [fx.map.profile]: fx.map }, boards: { ...C.boards, dm32: { ...C.boards.dm32, run: fx.run } } };
+	const r = await c7.parseSlot(c, "dm32", want);
 	assert.ok(r && r.version === 2 && r.length === want.length);
 	const w = (i) => want[4 * i] | (want[4 * i + 1] << 8) | (want[4 * i + 2] << 16) | (want[4 * i + 3] * 2 ** 24);
 	const code = want.slice(w(2), w(2) + w(3)), tables = want.slice(w(5), w(5) + w(6));
 	const profile = { name: "synthetic", run: w(4), tables_ram: w(7), entries: Array.from({ length: 7 }, (_, i) => w(8 + i)), tag: w(15) };
 	const got = { profile, code, tables, codeSha: await sha256(code) };
-	assert.ok(equal(c7.slotBytes(c, "db25d", got), want), "the same bytes as hrc7000_codec.py");
-	assert.equal(await c7.parseSlot({ ...c, boards: { ...c.boards, db25d: { ...c.boards.db25d, run: [fx.run[0], fx.run[0] + 0x1000] } } }, "db25d", want), null,
+	assert.ok(equal(c7.slotBytes(c, "dm32", got), want), "the same bytes as hrc7000_codec.py");
+	assert.equal(await c7.parseSlot({ ...c, boards: { ...c.boards, dm32: { ...c.boards.dm32, run: [fx.run[0], fx.run[0] + 0x1000] } } }, "dm32", want), null,
 		"a codec bigger than the window is refused");
 	const v1 = want.slice();
 	v1[4] = 1;
-	assert.equal(await c7.parseSlot(c, "db25d", v1), null, "a version 1 slot is refused");
-	assert.equal(await c7.decide(c, "db25d", { savedSlot: v1 }), null, "and isn't written from a saved copy");
-	assert.throws(() => c7.slotBytes({ ...c, codec_maps: {} }, "db25d", got), /no codec map/);
+	assert.equal(await c7.parseSlot(c, "dm32", v1), null, "a version 1 slot is refused");
+	assert.equal(await c7.decide(c, "dm32", { savedSlot: v1 }), null, "and isn't written from a saved copy");
+	assert.throws(() => c7.slotBytes({ ...c, codec_maps: {} }, "dm32", got), /no codec map/);
 	const bad = code.slice();
 	bad.fill(0, 0x40, 0x44);
-	assert.throws(() => c7.slotBytes(c, "db25d", { ...got, code: bad }), /doesn't hold/);
+	assert.throws(() => c7.slotBytes(c, "dm32", { ...got, code: bad }), /doesn't hold/);
 });
 
 test("backup choices: the firmware memory on a first install, never all channels and settings unless asked", () => {
