@@ -174,7 +174,7 @@ static void test_refused(void)
 	CHECK(!codec_slot_check(slot, 100, &WIN, &(uint32_t){ 0 }));	// room smaller than the header
 }
 
-// The slot hrc7000_codec.py writes for its synthetic DM32 codec; the windows it was written for come with it
+// The slot hrc7000_codec.py writes for its synthetic codec; the windows it was written for come with it
 static void test_tool_slot(const char *path)
 {
 	FILE *f = fopen(path, "rb");

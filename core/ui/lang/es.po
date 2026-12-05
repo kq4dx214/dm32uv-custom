@@ -3624,7 +3624,7 @@ msgstr "Oscuro"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_THEME_LIGHT"
-msgid "Light"
+msgid "APX Custom"
 msgstr "Claro"
 
 #: core/ui/ui_menus.c
@@ -5323,14 +5323,14 @@ msgid "MON: digital monitor"
 msgstr "MON: monitor digital"
 
 #: core/ui/ui_screens.c
-msgctxt "ACTIVITY_STATE_SQUELCH_OPEN"
-msgid "Squelch open"
-msgstr "Squelch abierto"
-
-#: core/ui/ui_screens.c
 msgctxt "STATE_RECEIVING"
 msgid "Receiving"
 msgstr "Recibiendo"
+
+#: core/ui/ui_screens.c
+msgctxt "ACTIVITY_STATE_SQUELCH_OPEN"
+msgid "Squelch open"
+msgstr "Squelch abierto"
 
 #: core/ui/ui_screens.c
 msgctxt "STATE_SENDING"

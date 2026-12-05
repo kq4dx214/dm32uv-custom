@@ -206,6 +206,17 @@ def no_codec(out, rng):
 
 
 def main(out):
+    from unittest.mock import patch
+    with open(os.path.join(os.path.dirname(__file__), "legacy_registry.json"),
+              encoding="utf-8") as f:
+        legacy = json.load(f)["boards"]
+    profiles = {k: boards.Board(v) for k, v in legacy.items()
+                if k not in boards.BOARDS}
+    with patch.dict(boards.BOARDS, profiles):
+        return _main(out)
+
+
+def _main(out):
 	os.makedirs(out, exist_ok=True)
 	codec_map_vectors(out)
 	f4_vectors(out)
@@ -251,6 +262,12 @@ def main(out):
 	feats = repo.features()
 	variants = repo.variants()
 	radios, _ = repo.boards([f["name"] for f in feats], [v["id"] for v in variants])
+	# Retired radios remain available only to historical regression tests.
+	with open(os.path.join(os.path.dirname(__file__), "legacy_radios.json"),
+	          encoding="utf-8") as f:
+	    legacy_radios = json.load(f)["radios"]
+	active_ids = {r["id"] for r in radios}
+	radios.extend(r for r in legacy_radios if r["id"] not in active_ids)
 	# the synthetic codecs' maps go into the flash-boards data, as a real build's would (docs/spec/codec-placement.md)
 	test_maps = {**c7000(out, rng), **db25d(out, rng)}
 	bfloader(out)

@@ -324,6 +324,9 @@ static const char *dual_mode_word(const ui_dual_pane_t *p)
 // it. Either way the title is centered. Returns the y where content starts.
 uint32_t ui_strip_draws;
 uint32_t ui_hint_draws;
+#if CONFIG_VOLUME_BAR
+static int ui_hint_draw_y;
+#endif
 
 // The GPS icon: a satellite dish, its rim up and to the right. Hollow while the GPS is off, solid while it searches;
 // with a fix the feed arm and two waves join it. The shape, not a color, tells them apart on every panel. Drawn by
@@ -748,6 +751,7 @@ void ui_draw_hint(const char *text, bool toast)
 {
 #if CONFIG_VOLUME_BAR
 	ui_hint_draws++;
+	ui_hint_draw_y = ui_layout.hint_y;
 #endif
 	// The key names go into each alternate once it is picked, in buffers this function has anyway: no static (RAM is
 	// tight on some radios) and no more stack (the UI task's deepest chain runs through here, docs/dev/stack-check.md)
@@ -789,6 +793,9 @@ void ui_draw_hint(const char *text, bool toast)
 			y -= f->h;
 			top = overlay_top(y);
 		}
+#if CONFIG_VOLUME_BAR
+		ui_hint_draw_y = top;
+#endif
 		gfx_fill(0, top, w, gfx_height() - top, bg);
 		gfx_text(f, (w - gfx_text_width(f, fit)) / 2, y, fit, fg);
 		if (second[0]) {
@@ -4170,7 +4177,7 @@ __attribute__((noinline)) void ui_draw_volume_bar(const ui_state_t *s, bool top)
 	int w = gfx_width();
 	// Rows no screen lays its content in, so nothing is cut on any display class: the hint row (its keys and toasts
 	// come back with it), or on a screen that fills the bottom (Quick's tiles, a list with hints off) the status strip
-	int y = top ? 0 : L->hint_y, y0 = top ? 0 : y - 1, bh = top ? L->strip_h : gfx_height() - y0;
+	int y = top ? 0 : ui_hint_draw_y, y0 = top ? 0 : y, bh = top ? L->strip_h : gfx_height() - y0;
 	char num[4];
 	sbuf_t b;
 	sb_init(&b, num, sizeof num);
