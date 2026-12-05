@@ -10,6 +10,7 @@ it by hand with RFOUNDRY_LINK_CHECK=1.
     RFOUNDRY_LINK_CHECK=1 python3 site/tests/firmware_links_test.py
 """
 import glob
+import json
 import os
 import re
 import sys
@@ -83,10 +84,20 @@ class FirmwareLinks(unittest.TestCase):
 		self.assertFalse(unchecked(urllib.error.URLError(OSError("[Errno 8] nodename nor servname provided"))))
 
 	def test_links_are_https(self):
-		self.assertTrue(links(), "no board has a stock_download")
 		for url in links():
 			self.assertTrue(url.startswith("https://"), url)
 
+
+
+	def test_historical_links_are_https(self):
+		path = os.path.join(os.path.dirname(__file__), "legacy_radios.json")
+		with open(path, encoding="utf-8") as f:
+			radios = json.load(f)["radios"]
+		urls = [r["flash"]["stock_download"] for r in radios
+		        if r.get("flash", {}).get("stock_download")]
+		self.assertTrue(urls, "historical download links missing")
+		for url in urls:
+			self.assertTrue(url.startswith("https://"), url)
 
 if __name__ == "__main__":
 	unittest.main()

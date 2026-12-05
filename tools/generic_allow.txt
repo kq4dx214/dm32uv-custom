@@ -88,3 +88,4 @@ docs/spec/codec-dm1701.md retained upstream codec research
 docs/spec/codec-dm1801pro.md retained upstream codec research
 docs/spec/codec-md380.md retained upstream codec research
 AGENTS.md DX25 single-radio project scope and target policy
+site/tests/legacy_registry.json Historical board registry data retained for isolated regression tests
