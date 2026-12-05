@@ -4,8 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - dx25-dm32-only
-      - dx25-optimization
+      - 'dx25-*'
 
 permissions:
   contents: read
