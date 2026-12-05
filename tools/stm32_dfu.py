@@ -33,13 +33,13 @@ BLOCK = 1024
 FIRST_BLOCK = 2
 KEY_LEN = 1024
 
-DFU_VID, DFU_PID = RFOUNDRY_BOARDS[0].dfu_ids
+DFU_VID, DFU_PID = RFOUNDRY_BOARDS[0].dfu_ids if RFOUNDRY_BOARDS else (None, None)
 
 # (sector address, size) in the order the bootloader expects them (15.2 step 4/5), the same on every radio it runs
 # on. The loader also lists 0x08100000, which is past the end of the 1 MB flash; it is never erased or written here.
-REGIONS = [(s.addr, s.size) for s in RFOUNDRY_BOARDS[0].sectors]
-APP_BASE = RFOUNDRY_BOARDS[0].app_base
-FLASH_END = RFOUNDRY_BOARDS[0].flash_end
+REGIONS = [(s.addr, s.size) for s in RFOUNDRY_BOARDS[0].sectors] if RFOUNDRY_BOARDS else []
+APP_BASE = RFOUNDRY_BOARDS[0].app_base if RFOUNDRY_BOARDS else None
+FLASH_END = RFOUNDRY_BOARDS[0].flash_end if RFOUNDRY_BOARDS else None
 assert all([(s.addr, s.size) for s in b.sectors] == REGIONS and (b.app_base, b.flash_end) == (APP_BASE, FLASH_END)
            and b.dfu_ids == (DFU_VID, DFU_PID) for b in RFOUNDRY_BOARDS), "the registry's DFU boards disagree on the flash map"
 
@@ -626,6 +626,11 @@ def main(argv=None):
     ap.add_argument("--force", action="store_true",
                     help="flash even if string 1 is not \"AnyRoad Technology\" or the image has warnings")
     args = ap.parse_args(argv)
+
+    if not RFOUNDRY_BOARDS:
+        print("STM32 DFU is unavailable: no supported STM32 boards are registered.",
+              file=sys.stderr)
+        return 2
 
     try:
         if args.self_test:

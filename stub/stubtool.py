@@ -2336,7 +2336,8 @@ class FakeRFoundry:
     """A running RadioFoundry's debug link STUB command (docs/spec/debuglink.md 3.18) for the self-tests: offers `span`,
     takes the image, enters if its CRC matches. Also used by f4stub.py's self-test."""
 
-    def __init__(self, span=(0x17000, 0x18000)):
+    def __init__(self, span=(0x17000, 0x18000), board_name="DB25-D"):
+        self.board_name = board_name
         self.span = span                            # (base, size) the "firmware" offers in STUB INFO
         self.timeout = 0.02
         self.out = b""
@@ -2356,7 +2357,8 @@ class FakeRFoundry:
         cmd, seq, n = b[2], b[3], b[4] | b[5] << 8
         p = b[6:6 + n]
         if cmd == 0x02:                             # VERSION: the board rfoundry_enter picks the stub profile by
-            rep = bytes([cmd | 0x80, seq]) + (14).to_bytes(2, "little") + b"\0board=DB25-D\n"
+            body = b"\0board=" + self.board_name.encode("ascii") + b"\n"
+            rep = bytes([cmd | 0x80, seq]) + len(body).to_bytes(2, "little") + body
             self.out = b"\xA5\x5A" + rep + crc16_ccitt(rep).to_bytes(2, "little")
             return
         assert cmd == DL_STUB
@@ -2766,22 +2768,29 @@ def self_test():
         link = stub_link(known[base][1])
         check(link is not None and base <= link[1] <= link[2] <= link[0] <= base + size,
               "embedded %s stub is linked inside its span (%s)" % (name, link and [hex(x) for x in link]))
-        rfoundry = FakeRFoundry((base, size))                    # no image given: chosen by the span the firmware reports
+        rfoundry = FakeRFoundry((base, size), board_name=C7_BOARDS["dm32"]["names"][0] if base == 0x17000 else "DB25-D")                    # no image given: chosen by the span the firmware reports
         ro = Radio(rfoundry, log=quiet)
         ro.attach = lambda: None
         ro.rfoundry_enter("legacy")
         check(rfoundry.entered and bytes(rfoundry.mem[:len(known[base][1])]) == known[base][1],
               "rfoundry_enter picks the legacy stub for the %s span 0x%X" % (name, base))
-        rfoundry = FakeRFoundry((base, size))                    # default: the universal stub, at the span's base
+        rfoundry = FakeRFoundry((base, size), board_name=C7_BOARDS["dm32"]["names"][0] if base == 0x17000 else "DB25-D")                    # default: the universal stub, at the span's base
         ro = Radio(rfoundry, log=quiet)
         ro.attach = lambda: None
         ro.rfoundry_enter()
         univ = stub_univ_image()
-        check(rfoundry.entered and bytes(rfoundry.mem[:len(univ)]) == univ, "rfoundry_enter loads the universal stub into the %s span 0x%X" % (name, base))
+        got = bytes(rfoundry.mem[:len(univ)])
+        prof = C7_BOARDS.get(c7_board(version_board(ro))) or GENERIC
+        led = prof["led"]["red"].to_bytes(4, "little") + prof["led"]["green"].to_bytes(4, "little")
+        check(rfoundry.entered and got[:UCFG_LED] == univ[:UCFG_LED]
+              and got[UCFG_LED + 8:] == univ[UCFG_LED + 8:],
+              "rfoundry_enter loads the universal stub into the %s span 0x%X" % (name, base))
+        check(got[UCFG_LED:UCFG_LED + 8] == led,
+              "rfoundry_enter patches the expected LED pins")
         for other, (_, img) in known.items():           # every stub linked for another base is refused, nothing is sent
             if other == base:
                 continue
-            rfoundry = FakeRFoundry((base, size))
+            rfoundry = FakeRFoundry((base, size), board_name=C7_BOARDS["dm32"]["names"][0] if base == 0x17000 else "DB25-D")
             ro = Radio(rfoundry, log=quiet)
             ro.attach = lambda: None
             try:
@@ -2856,18 +2865,19 @@ def self_test():
     ro.attach = lambda: None
     ro.rfoundry_enter(board=other, force=True)
     check(rfoundry.entered, "--force enters anyway")
-    nm = {k: C7_BOARDS[k]["names"][0].encode() + b"\0" for k in C7_BOARDS if C7_BOARDS[k]["names"]}
-    a_, b_ = sorted(nm)[:2]
-    img = b"\0" * 64 + b"RadioFoundry\0" + nm[a_] + b"\xff" * 64
-    check(image_board_check(img, a_) is None, "an image naming its own board passes")
-    why = image_board_check(img, b_)
-    check(why is not None and C7_BOARDS[a_]["name"] in why, "an image for the %s refused for the %s: %s" % (a_, b_, why))
-    check(image_board_check(b"stock firmware" + nm[a_], b_) is None, "a stock image is not judged")
+    dm32 = C7_BOARDS["dm32"]
+    dm32_name = dm32["names"][0].encode() + b"\0"
+    img = b"\0" * 64 + b"RadioFoundry\0" + dm32_name + b"\xff" * 64
+    foreign = b"\0" * 64 + b"RadioFoundry\0SyntheticOtherRadio\0" + b"\xff" * 64
+    check(image_board_check(img, "dm32") is None, "DM32 image passes")
+    why = image_board_check(foreign, "dm32")
+    check(why is not None and dm32["name"] in why, "foreign image refused for DM32")
+    check(image_board_check(b"stock firmware", "dm32") is None, "stock image is not judged")
     check(image_board_check(img, None) is None, "no target board: not judged")
-    rfoundry = FakeRFoundry((0x44000, 0x14000))
+    rfoundry = FakeRFoundry((0x17000, 0x18000), board_name=C7_BOARDS["dm32"]["names"][0])
     ro = Radio(rfoundry, log=quiet)
     ro.attach = lambda: None
-    ro.rfoundry_enter(board=c7_board("DB25-D"))
+    ro.rfoundry_enter(board="dm32")
     check(rfoundry.entered, "rfoundry_enter takes a --board the running firmware reports")
     rfoundry = FakeRFoundry((0x2F000, 0x4000))                    # a span that would overlap the run copy: refused before BEGIN
     try:

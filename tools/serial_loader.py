@@ -577,7 +577,7 @@ def self_test():
         except FlashError:
             pass
     check(len(check_image(b"\x01" * M0.app_max, M0)) == 1, "an image filling the area fits")
-    m18 = next(m for m in MODELS.values() if m is not M0)	# another radio on the same loader
+    m18 = Model("test-other", "Synthetic test radio", b"BFUTEST-V1", "TEST", "TEST", M0.app_base, M0.flash_end, None, M0.rom_base)
     packed18 = wrap(raw, m18)
     check(unwrap(packed18, m18) == (raw, "vendor"), "%s file header stripped" % m18.name)
     for data, model, what in ((packed18, M0, "a %s file for the %s" % (m18.name, M0.name)),
@@ -586,7 +586,7 @@ def self_test():
             unwrap(data, model)
             check(False, "refuses " + what)
         except FlashError as e:
-            check("not the" in str(e), "message names both radios: %s" % e)
+            check(("not " + model.tag) in str(e) or ("not the " + model.name) in str(e), "message identifies the target radio: %s" % e)
     slot = bytearray(b"\x01" * (M0.slot - M0.app_base)) + struct.pack("<I", SLOT_MAGIC) + bytes(100)
     check(has_codec_slot(bytes(slot), M0) and not has_codec_slot(raw, M0), "codec slot detection")
 
@@ -627,7 +627,7 @@ def self_test():
     s2, s3 = F(fake, log=quiet, step_timeout=0.05).probe()
     check(s2 == b"\x4D\x01\x09" and s3 == M0.magic, "probe reads the loader's identification: %s %r" % (hexs(s2), s3))
     check(fake.state == 4 and not fake.blocks and fake.header is None, "probe stops before step 4")
-    check(model_of(packed18) is m18 and model_of(raw) is None, "a vendor file names its radio, a raw image none")
+    check(model_of(packed18) is None and model_of(packed) is M0 and model_of(raw) is None, "a vendor file names its radio, a raw image none")
     check(unwrap(wrap(raw, M0), M0)[0] == raw, "wrap and unwrap round trip")
     other = Model("other", "another radio", b"OTHER-LDR", "?", "", M0.app_base, M0.flash_end, None)
     s2, s3 = F(FB(model=other), log=quiet, step_timeout=0.05).probe()

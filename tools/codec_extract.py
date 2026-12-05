@@ -95,7 +95,34 @@ def check_output_path(path):
                            "proprietary codec, write it under build/ or outside the tree" % path)
 
 
+def test_profiles():
+    """Historical board metadata for synthetic codec tests only."""
+    import json
+    with open(os.path.join(os.path.dirname(__file__),
+                           "codec_test_profiles.json"), encoding="utf-8") as f:
+        return {k: boards.Board(v) for k, v in json.load(f).items()}
+
+
 def self_test():
+    from unittest.mock import patch
+    profiles = test_profiles()
+    keys = dict(stm32_dfu.KEYS)
+    keys.update({b.id: (b.key_sha256, b.key_prefix)
+                 for b in profiles.values() if b.key_sha256})
+    with patch.dict(boards.BOARDS, profiles), \
+         patch.multiple(stm32_dfu,
+                        APP_BASE=APP_BASE,
+                        FLASH_END=FLASH_END,
+                        KEYS=keys,
+                        CODEC_WINDOWS={
+                            b.id: sorted((a, a + n) for a, n in b.codec.windows)
+                            for b in profiles.values()},
+                        CODEC_SIG_ADDRS={
+                            b.id: b.codec_codes for b in profiles.values()}):
+        return _self_test()
+
+
+def _self_test():
     import random
     rng = random.Random(1701)
     fails = []
@@ -317,6 +344,12 @@ def self_test():
 
 
 def test_desc(path, board="dm1701", profile=None):
+    from unittest.mock import patch
+    with patch.dict(boards.BOARDS, test_profiles()):
+        return _test_desc(path, board, profile)
+
+
+def _test_desc(path, board="dm1701", profile=None):
     """Write the codec sectors as the merge leaves them for a synthetic codec of the board's first stock file (or of
     the stock file whose SHA-256 profile is: an MD-9600 file, whose tables the merge moves), for
     tests/host/codecDescTest.c (the firmware's descriptor checks and this writer must agree): from the end of the
@@ -342,7 +375,7 @@ def main():
     ap.add_argument("--stock", help="the radio's stock firmware file (one listed below), or a read of its internal "
                     "flash while it ran its stock firmware (stubtool.py PORT --progmem FILE)")
     ap.add_argument("--key", help="the radio's firmware key file (1024 bytes); derived from the stock file when left out")
-    ap.add_argument("--board", choices=sorted(b for b, t in boards.BOARDS.items() if t.codec_tool == "codec_extract"),
+    ap.add_argument("--board", choices=sorted(test_profiles()) if "--test-desc" in sys.argv else sorted(b for b, t in boards.BOARDS.items() if t.codec_tool == "codec_extract"),
                     help="refuse a stock file for another radio (the stock file picks the board otherwise)")
     ap.add_argument("--image", help="built RadioFoundry image (default: build/<board>/rfoundry_<board>.bin)")
     ap.add_argument("-o", "--output", help="merged image to write (default: <image>_codec.bin next to the image)")
@@ -359,6 +392,10 @@ def main():
         if not args.board:
             ap.error("--test-desc needs --board")
         return test_desc(args.test_desc, args.board, args.test_profile)
+    if not any(b.codec_tool == "codec_extract" for b in boards.BOARDS.values()):
+        print("STM32 codec extraction is unavailable: no supported boards are registered.",
+              file=sys.stderr)
+        return 2
     if not args.stock:
         ap.error("--stock is required (or --self-test)")
     try:

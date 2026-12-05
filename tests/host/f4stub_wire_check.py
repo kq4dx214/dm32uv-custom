@@ -76,6 +76,12 @@ def run(sim, flash, job, want_spi=False, board="dm1701"):
 
 
 def main():
+    from unittest.mock import patch
+    with patch.dict(f4stub.BOARDS, f4stub.test_profiles(), clear=True):
+        return _main()
+
+
+def _main():
     sim = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "f4stubSim")
     fails = []
 

@@ -1,0 +1,91 @@
+{
+    "dm1701":  {
+                   "name":  "Baofeng DM-1701",
+                   "names":  [
+                                 "DM-1701",
+                                 "dm1701"
+                             ],
+                   "owned":  [
+                                 [
+                                     134266880,
+                                     135004160
+                                 ]
+                             ],
+                   "codec":  [
+                                 135004160,
+                                 135266304
+                             ],
+                   "id":  1,
+                   "hse":  8000000,
+                   "boot_end":  134266880,
+                   "spi":  {
+                               "bus":  1,
+                               "mode":  0,
+                               "hz":  4500000,
+                               "af":  5,
+                               "sck":  "PB3",
+                               "miso":  "PB4",
+                               "mosi":  "PB5",
+                               "cs":  "PD7",
+                               "idle":  [
+
+                                        ]
+                           },
+                   "protect":  [
+                                   {
+                                       "mem":  "secreg",
+                                       "start":  0,
+                                       "end":  512,
+                                       "what":  "factory calibration in security registers 1 and 2 (hardware-dm1701.md 12.1, 13.2)"
+                                   },
+                                   {
+                                       "mem":  "secreg",
+                                       "start":  512,
+                                       "end":  768,
+                                       "what":  "factory flags in security register 3: power class, panel type, band limits (hardware-dm1701.md 13.2)"
+                                   }
+                               ]
+               },
+    "md380":  {
+                  "name":  "TYT MD-380",
+                  "names":  [
+                                "MD-380",
+                                "MD-380 VHF",
+                                "md380"
+                            ],
+                  "owned":  [
+                                [
+                                    134266880,
+                                    135135232
+                                ]
+                            ],
+                  "codec":  [
+                                135135232,
+                                135266304
+                            ],
+                  "id":  2,
+                  "hse":  8000000,
+                  "boot_end":  134266880,
+                  "spi":  {
+                              "bus":  1,
+                              "mode":  0,
+                              "hz":  4500000,
+                              "af":  5,
+                              "sck":  "PB3",
+                              "miso":  "PB4",
+                              "mosi":  "PB5",
+                              "cs":  "PD7",
+                              "idle":  [
+
+                                       ]
+                          },
+                  "protect":  [
+                                  {
+                                      "mem":  "secreg",
+                                      "start":  0,
+                                      "end":  512,
+                                      "what":  "factory calibration in security registers 1 and 2 (hardware-md380.md 11.1)"
+                                  }
+                              ]
+              }
+}

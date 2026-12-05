@@ -34,6 +34,7 @@ def run_cli(argv):
     return rc, out.getvalue() + err.getvalue()
 
 
+@unittest.skipUnless(stubroute.BOARDS, "No supported STM32 stub boards")
 class Route(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -147,6 +148,7 @@ class Route(unittest.TestCase):
         self.assertEqual(self.fake.calls, [])
 
 
+@unittest.skipUnless(stubroute.BOARDS, "No supported STM32 stub boards")
 class RealStubtool(unittest.TestCase):
     """stub/stubtool.py itself, loaded as rfoundry loads it (serialflash.tool), on a port where nothing answers: the
     error it raises reaches stubroute as NoAnswer, so a stub left running is tried"""

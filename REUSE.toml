@@ -16,7 +16,7 @@ SPDX-FileCopyrightText = "2026 The RadioFoundry Authors"
 SPDX-License-Identifier = "MIT"
 
 [[annotations]]
-path = ["stub/*.bin"]
+path = ["stub/*.bin", "stub/f4_test_profiles.json", "tools/codec_test_profiles.json"]
 SPDX-FileCopyrightText = "2026 The RadioFoundry Authors"
 SPDX-License-Identifier = "MIT"
 

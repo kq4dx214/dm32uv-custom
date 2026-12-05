@@ -26,7 +26,7 @@ sys.path.insert(0, HERE)
 import home  # noqa: E402,F401 (the settings folder in a temporary folder)
 from rfoundry import boards, cli, manifest as mf, serialflash as sf  # noqa: E402
 
-B = boards.get("dm1801pro")
+B = boards.get("dm32")
 SLOT_OFF = 0x030E8000 - 0x0300C000		# the codec slot, from the application base
 FLASH_OFF = 0xC000				# the application base in the program flash (stubtool's APP_START)
 GIT = "e" * 40
@@ -49,8 +49,8 @@ def run_cli(argv):
     return rc, out.getvalue(), err.getvalue()
 
 
-def rfoundry(codec="dm1801pro-049", git=GIT[:8]):
-    return {"port": "/dev/fake", "board": "DM-1801 Pro", "git": git, "codec": codec, "features": "", "uid": None}
+def rfoundry(codec="dm32-049", git=GIT[:8]):
+    return {"port": "/dev/fake", "board": "DM-32UV", "git": git, "codec": codec, "features": "", "uid": None}
 
 
 class Tools(unittest.TestCase):
@@ -58,7 +58,7 @@ class Tools(unittest.TestCase):
         self.assertTrue(hasattr(sf.tool("serial_loader"), "Flasher"))
         self.assertTrue(hasattr(sf.tool("stubtool"), "Radio"))
         self.assertTrue(hasattr(sf.tool("hrc7000_codec"), "merge"))
-        self.assertIn("dm1801pro", sf.tool("serial_loader").MODELS)
+        self.assertIn("dm32", sf.tool("serial_loader").MODELS)
 
     def test_rt_systems_cable_is_a_known_programming_cable(self):
         # #371: an FTDI chip under RT Systems' own vendor id, listed by the web chooser and by these tools alike
@@ -112,36 +112,72 @@ class Images(unittest.TestCase):
         with self.assertRaises(sf.SerialError):
             sf.contiguous(B, app_image(100), b"\x01" * (0x18000 + 1))
 
-    def test_slot_from_a_program_flash_read(self):
-        """hrc7000_codec.py builds the slot from a (here synthetic) 1 MB program flash read, checked by SHA-256."""
+    def test_slot_from_dm32_stock_firmware(self):
+        """Build a codec slot from synthetic DM32 stock firmware."""
         dc = sf.tool("hrc7000_codec")
-        real = [p for p in dc.PROFILES.values() if p["board"] == "dm1801pro"][0]
+        real = dc.PROFILES["03107b6f600e7fa95105af8324cff349c0f17fe30db249c14d11e79baa8da97a"]
         rng = random.Random(3)
-        code = struct.pack("<2I", *dc.CODEC_SIG) + bytes(rng.getrandbits(8) for _ in range(real["code"][1] - 8))
-        tables = bytes(rng.getrandbits(8) for _ in range(real["tables"][1]))
-        dump = bytearray(b"\xFF" * 0x100000)
-        c0 = real["code"][0] - dc.PROGMEM_BASE
-        dump[c0:c0 + len(code)] = code
-        t0 = real["tables"][0] - dc.PROGMEM_BASE
-        dump[t0:t0 + len(tables)] = tables
-        prof = dict(real, code_sha256=hashlib.sha256(code).hexdigest(), tables_sha256=hashlib.sha256(tables).hexdigest(),
-                    tables_head_crc=zlib.crc32(tables[:64]))
+
+        stock = bytearray(real["size"])
+        stock[:len(dc.MAGIC)] = dc.MAGIC
+        stock[0xFD:0x100] = b"END"
+
+        caddr, clen, run = real["code"]
+        taddr, tlen, _ = real["tables"]
+
+        code = bytearray(rng.getrandbits(8) for _ in range(clen))
+        struct.pack_into("<2I", code, 0, *dc.CODEC_SIG)
+        struct.pack_into("<I", code, 0x40, run + 0x100)
+        code = bytes(code)
+        tables = bytes(rng.getrandbits(8) for _ in range(tlen))
+
+        c0 = dc.file_offset(caddr)
+        t0 = dc.file_offset(taddr)
+        stock[c0:c0 + clen] = code
+        stock[t0:t0 + tlen] = tables
+        stock = bytes(stock)
+
+        prof = dict(real)
+        maps = dc.synthetic_map(prof, code, refs=((0x40, run + 0x100),))
         app = app_image(4000)
-        # the synthetic codec's map: one word that holds an address in the code
-        struct.pack_into("<I", dump, c0 + 0x40, real["code"][2] + 0x100)
-        code = bytes(dump[c0:c0 + len(code)])
-        prof["code_sha256"] = hashlib.sha256(code).hexdigest()
-        maps = dc.synthetic_map(prof, code, refs=((0x40, real["code"][2] + 0x100),))
-        with mock.patch.dict(dc.PROFILES, {hashlib.sha256(code).hexdigest(): prof}, clear=True), \
+
+        with mock.patch.dict(dc.PROFILES, {hashlib.sha256(stock).hexdigest(): prof}, clear=True), \
                 mock.patch.object(dc.codecmap, "load_maps", lambda *a: maps):
-            slot, name = sf.slot_from_file(B, app, bytes(dump))
-            with self.assertRaises(sf.SerialError) as e:
-                sf.slot_from_file(B, app, bytes(dump[:-1]))
-        self.assertIn("program flash read", str(e.exception))
+            slot, name = sf.slot_from_file(B, app, stock)
+            with self.assertRaises(sf.SerialError):
+                sf.slot_from_file(B, app, stock[:-1])
+
         self.assertEqual(struct.unpack_from("<I", slot)[0], sf.SLOT_MAGIC)
         self.assertIn(code, slot)
         self.assertIn(tables, slot)
         self.assertEqual(name, real["name"])
+
+        # A recognized file belonging to another radio is refused.
+        foreign = dict(prof, board="dm1801pro")
+        with mock.patch.dict(dc.PROFILES, {
+                hashlib.sha256(stock).hexdigest(): foreign}, clear=True):
+            with self.assertRaisesRegex(sf.SerialError, "unsupported stock file"):
+                sf.slot_from_file(B, app, stock)
+
+        # A recognized file without the codec signature is refused.
+        damaged = bytearray(stock)
+        damaged[c0:c0 + 8] = b"\x00" * 8
+        damaged = bytes(damaged)
+
+        with mock.patch.dict(dc.PROFILES, {
+                hashlib.sha256(damaged).hexdigest(): prof}, clear=True):
+            with self.assertRaisesRegex(sf.SerialError, "codec signature"):
+                sf.slot_from_file(B, app, damaged)
+
+        # A recognized file without the vendor header is refused.
+        damaged = bytearray(stock)
+        damaged[:len(dc.MAGIC)] = b"\x00" * len(dc.MAGIC)
+        damaged = bytes(damaged)
+
+        with mock.patch.dict(dc.PROFILES, {
+                hashlib.sha256(damaged).hexdigest(): prof}, clear=True):
+            with self.assertRaisesRegex(sf.SerialError, "BFUV32-V2"):
+                sf.slot_from_file(B, app, damaged)
 
 
 class LowLatency(unittest.TestCase):
@@ -184,9 +220,9 @@ class Decisions(unittest.TestCase):
         self.assertEqual((mode, expect), ("keep", False))
         self.assertIn("codec=absent", risk)
         # a slot made from another stock build reports that build's number: still a working codec
-        self.assertIsNone(d(B, sf.STUB, "auto", False, False, rfoundry("dm1801pro-048"))[2])
-        self.assertEqual(d(B, sf.STUB, "auto", False, False, rfoundry("dm1801pro-unknown"))[3], False)
-        self.assertEqual(d(B, sf.STUB, "auto", False, False, rfoundry("dm32-049"))[3], False)	# another radio's id
+        self.assertIsNone(d(B, sf.STUB, "auto", False, False, rfoundry("dm32-048"))[2])
+        self.assertEqual(d(B, sf.STUB, "auto", False, False, rfoundry("dm32-unknown"))[3], False)
+        self.assertEqual(d(B, sf.STUB, "auto", False, False, rfoundry("dm1801pro-049"))[3], False)	# another radio's id
         self.assertEqual(d(B, sf.STUB, "auto", True, False, None)[::4], ("merge", "image"))
         self.assertEqual(d(B, sf.BOOTLOADER, "auto", True, False, None)[::4], ("merge", "image"))
         self.assertEqual(d(B, sf.BOOTLOADER, "auto", False, True, None)[::4], ("merge", "file"))
@@ -254,6 +290,26 @@ class StubRoute(unittest.TestCase):
             with self.assertRaises(sf.SerialError):
                 sf.flash_stub("/dev/fake", app_image(100), log=lambda m: None, opener=lambda dev: mock.Mock())
 
+    def test_bad_sector_crc_stops_after_three_writes(self):
+        st, fake, old_slot, patch = self.radio()
+        before = bytes(fake.images["progmem"])
+        app = app_image(5000)
+
+        with patch:
+            with mock.patch.object(st.Radio, "write_sector",
+                                   return_value=0) as write:
+                with self.assertRaisesRegex(sf.SerialError,
+                                            "wrong after 3 writes"):
+                    sf.flash_stub("/dev/fake", app,
+                                  log=lambda m: None,
+                                  opener=lambda dev: fake)
+
+        self.assertEqual(write.call_count, 3)
+        after = bytes(fake.images["progmem"])
+        self.assertEqual(after[:FLASH_OFF], before[:FLASH_OFF])
+        self.assertEqual(after[FLASH_OFF + SLOT_OFF:],
+                         before[FLASH_OFF + SLOT_OFF:])
+
     def test_stub_offered_reads_the_stub_info(self):
         st = sf.tool("stubtool")
         good = bytes([0]) + st.STUB_MAGIC.to_bytes(4, "little") + bytes(14)
@@ -276,7 +332,7 @@ class BootloaderRoute(unittest.TestCase):
         self.fast = mock.patch.object(self.df, "Flasher", functools.partial(self.df.Flasher, step_timeout=0.05))
 
     def test_writes_the_image_through_the_dm1801pro_id(self):
-        fake = self.df.FakeBootloader(model=self.df.MODELS["dm1801pro"])
+        fake = self.df.FakeBootloader(model=self.df.MODELS["dm32"])
         raw = sf.contiguous(B, app_image(5000), slot_image())
         with self.fast:
             sf.flash_bootloader("/dev/fake", raw, B, log=lambda m: None, opener=lambda dev: fake, name="rfoundry.bin")
@@ -289,7 +345,7 @@ class BootloaderRoute(unittest.TestCase):
 
         class WakesUp(df.FakeBootloader):
             def __init__(self, quiet_writes):
-                super().__init__(silent=True, model=df.MODELS["dm1801pro"])
+                super().__init__(silent=True, model=df.MODELS["dm32"])
                 self.quiet = quiet_writes
 
             def write(self, b):
@@ -305,14 +361,15 @@ class BootloaderRoute(unittest.TestCase):
         self.assertEqual(fake.image(), raw)
 
     def test_gives_up_and_names_the_step(self):
-        fake = self.df.FakeBootloader(silent=True, model=self.df.MODELS["dm1801pro"])
+        fake = self.df.FakeBootloader(silent=True, model=self.df.MODELS["dm32"])
         with self.fast, self.assertRaises(sf.SerialError) as e:
             sf.flash_bootloader("/dev/fake", app_image(3000), B, log=lambda m: None, opener=lambda dev: fake,
                                 wait_s=0.2)
         self.assertIn("step 1", str(e.exception))
 
-    def test_a_dm32_loader_stops_a_dm1801pro_flash(self):
-        fake = self.df.FakeBootloader(model=self.df.MODELS["dm32"])	# another radio's loader ID
+    def test_wrong_loader_stops_dm32_flash(self):
+        fake = self.df.FakeBootloader(model=self.df.MODELS["dm32"])
+        fake.magic = b"WRONG-ID!"
         with self.fast, self.assertRaises(sf.SerialError) as e:
             sf.flash_bootloader("/dev/fake", app_image(3000), B, log=lambda m: None, opener=lambda dev: fake)
         self.assertIn("step 3", str(e.exception))
@@ -335,7 +392,7 @@ class LoaderStep1(unittest.TestCase):
 
         class Noisy(df.FakeBootloader):
             def __init__(self):
-                super().__init__(model=df.MODELS["dm1801pro"])
+                super().__init__(model=df.MODELS["dm32"])
                 self.step1s = 0
 
             def write(self, b):
@@ -353,7 +410,7 @@ class LoaderStep1(unittest.TestCase):
         return Noisy()
 
     def flash(self, fake, raw):
-        flasher = self.df.Flasher(fake, log=lambda m: None, step_timeout=0.05, model=self.df.MODELS["dm1801pro"])
+        flasher = self.df.Flasher(fake, log=lambda m: None, step_timeout=0.05, model=self.df.MODELS["dm32"])
         with self.no_wait:
             flasher.flash(raw, "rfoundry.bin")
 
@@ -370,7 +427,7 @@ class LoaderStep1(unittest.TestCase):
 
         class Fussy(df.FakeBootloader):
             def __init__(self):
-                super().__init__(model=df.MODELS["dm1801pro"])
+                super().__init__(model=df.MODELS["dm32"])
                 self.step1s = 0
 
             def write(self, b):
@@ -402,7 +459,7 @@ class LoaderStep1(unittest.TestCase):
         self.assertEqual(fake.state, 1)
 
     def test_silence_is_no_answer(self):
-        fake = self.df.FakeBootloader(silent=True, model=self.df.MODELS["dm1801pro"])
+        fake = self.df.FakeBootloader(silent=True, model=self.df.MODELS["dm32"])
         with self.assertRaises(self.df.FlashError) as e:
             self.flash(fake, app_image(1000))
         self.assertIn("step 1: no answer", str(e.exception))
@@ -418,7 +475,7 @@ class LoaderStep1(unittest.TestCase):
         self.assertGreaterEqual(self.df.OPEN_SETTLE, 0.5)
 
 class Command(unittest.TestCase):
-    """rfoundry flash for a DM-1801 Pro, with the cable side replaced by recorders."""
+    """rfoundry flash for a DM32, with the cable side replaced by recorders."""
 
     def run_flash(self, argv, probe=None, offered=False, cable="/dev/fake"):
         calls = []
@@ -441,15 +498,16 @@ class Command(unittest.TestCase):
             rc, out, err = run_cli(["flash"] + argv + ["--no-reporting", "--no-verify"])
         return rc, out, err, calls
 
-    def local(self, d, data, name="rfoundry_dm1801pro.bin"):
+    def local(self, d, data, name="rfoundry_dm32.bin"):
         p = os.path.join(d, name)
-        open(p, "wb").write(data)
+        with open(p, "wb") as f:
+            f.write(data)
         return p
 
     def test_stub_chosen_when_rfoundry_offers_it(self):
         app = app_image(9000)
         with tempfile.TemporaryDirectory() as d:
-            rc, out, err, calls = self.run_flash([self.local(d, app), "--board", "dm1801pro", "--yes"], rfoundry(), True)
+            rc, out, err, calls = self.run_flash([self.local(d, app), "--board", "dm32", "--yes"], rfoundry(), True)
         self.assertEqual(rc, 0, out + err)
         self.assertEqual(calls, [("stub", "/dev/fake", app)])
         self.assertIn("route    STUB", out)
@@ -459,8 +517,8 @@ class Command(unittest.TestCase):
         app = app_image(9000)
         with tempfile.TemporaryDirectory() as d:
             merged = sf.contiguous(B, app, slot_image())
-            rc, out, err, calls = self.run_flash([self.local(d, merged, "rfoundry_dm1801pro_codec.bin"), "--board",
-                                                  "dm1801pro", "--yes"], rfoundry(), False)
+            rc, out, err, calls = self.run_flash([self.local(d, merged, "rfoundry_dm32_codec.bin"), "--board",
+                                                  "dm32", "--yes"], rfoundry(), False)
         self.assertEqual(rc, 0, out + err)
         self.assertEqual(calls, [("bootloader", "/dev/fake", merged)])
         self.assertIn("CONFIG_STUB_ENTRY", out)
@@ -469,7 +527,7 @@ class Command(unittest.TestCase):
 
     def test_bootloader_refuses_an_image_without_the_codec(self):
         with tempfile.TemporaryDirectory() as d:
-            rc, out, err, calls = self.run_flash([self.local(d, app_image(9000)), "--board", "dm1801pro", "--yes"])
+            rc, out, err, calls = self.run_flash([self.local(d, app_image(9000)), "--board", "dm32", "--yes"])
         self.assertEqual(rc, 2)
         self.assertEqual(calls, [])
         self.assertIn("--stock", err)
@@ -478,39 +536,39 @@ class Command(unittest.TestCase):
         app = app_image(9000)
         with tempfile.TemporaryDirectory() as d:
             p = self.local(d, sf.contiguous(B, app, slot_image()))
-            rc, out, err, calls = self.run_flash([p, "--board", "dm1801pro", "--yes", "--route", "bootloader"],
+            rc, out, err, calls = self.run_flash([p, "--board", "dm32", "--yes", "--route", "bootloader"],
                                                  rfoundry(), True)
             self.assertEqual((rc, calls[0][0]), (0, "bootloader"), out + err)
-            rc, out, err, calls = self.run_flash([p, "--board", "dm1801pro", "--yes", "--route", "stub"])
+            rc, out, err, calls = self.run_flash([p, "--board", "dm32", "--yes", "--route", "stub"])
             self.assertEqual((rc, calls), (2, []))
             self.assertIn("stub can't be entered", err)
 
     def test_dry_run_without_a_cable(self):
         with tempfile.TemporaryDirectory() as d:
             p = self.local(d, sf.contiguous(B, app_image(9000), slot_image()))
-            rc, out, err, calls = self.run_flash([p, "--board", "dm1801pro", "--dry-run"], cable=None)
+            rc, out, err, calls = self.run_flash([p, "--board", "dm32", "--dry-run"], cable=None)
         self.assertEqual((rc, calls), (0, []), out + err)
         self.assertIn("dry run: nothing was erased or written", out)
         self.assertIn("erases the whole application area", out)
 
     def test_wrong_radio_refused(self):
-        other = dict(rfoundry(), board="DM-32UV")
+        other = dict(rfoundry(), board="DM-1801 Pro")
         with tempfile.TemporaryDirectory() as d:
-            rc, out, err, calls = self.run_flash([self.local(d, app_image(9000)), "--board", "dm1801pro", "--yes"],
+            rc, out, err, calls = self.run_flash([self.local(d, app_image(9000)), "--board", "dm32", "--yes"],
                                                  other, True)
         self.assertEqual((rc, calls), (2, []))
-        self.assertIn("DM-32UV", err)
+        self.assertIn("DM-1801 Pro", err)
 
-    def test_dm1701_takes_no_route(self):
+    def test_unsupported_dm1701_is_rejected(self):
         with tempfile.TemporaryDirectory() as d:
             p = self.local(d, struct.pack("<II", 0x2001FFFC, 0x0800C1C1) + bytes(5000), "rfoundry_dm1701.bin")
             rc, out, err, calls = self.run_flash([p, "--board", "dm1701", "--route", "bootloader", "--dry-run",
                                                   "--codec", "keep", "--no-probe"])
         self.assertEqual((rc, calls), (2, []))
-        self.assertIn("--route is for", err)
+        self.assertIn("unknown board", err)
 
     def test_release_package_flashes_over_the_stub(self):
-        """tools/release.py --board dm1801pro, then rfoundry flash on its output: the manifest is checked, the image
+        """tools/release.py --board dm32, then rfoundry flash on its output: the manifest is checked, the image
         is written as packaged and the slot stays."""
         sys.path.insert(0, os.path.join(HERE, "..", ".."))
         import release
@@ -519,27 +577,59 @@ class Command(unittest.TestCase):
             bp = self.local(d, app)
             out = os.path.join(d, "dist")
             with contextlib.redirect_stdout(io.StringIO()):
-                release.main(["--board", "dm1801pro", "--version", "v9.9.9", "--bin", bp, "--out", out, "--git", GIT,
+                release.main(["--board", "dm32", "--version", "v9.9.9", "--bin", bp, "--out", out, "--git", GIT,
                               "--features", "FM,DMR", "--toolchain", "csky-elf-gcc test"])
-            img = os.path.join(out, "rfoundry-dm1801pro-v9.9.9.bin")
-            m = mf.load(os.path.join(out, "rfoundry-dm1801pro-v9.9.9.json"))
-            self.assertIs(mf.verify(m, open(img, "rb").read()), B)
+            img = os.path.join(out, "rfoundry-dm32-v9.9.9.bin")
+            m = mf.load(os.path.join(out, "rfoundry-dm32-v9.9.9.json"))
+            with open(img, 'rb') as f:
+                self.assertIs(mf.verify(m, f.read()), B)
             self.assertEqual((m["board"], m["sectors"], m["codec"]["included"], m["codec"]["profile"]),
-                             ("dm1801pro", [0], False, "dm1801pro-049"))
-            sums = open(os.path.join(out, "SHA256SUMS")).read()
-            self.assertIn(hashlib.sha256(app).hexdigest() + "  rfoundry-dm1801pro-v9.9.9.bin", sums)
+                             ("dm32", [0], False, "dm32-049"))
+            with open(os.path.join(out, 'SHA256SUMS')) as f:
+                sums = f.read()
+            self.assertIn(hashlib.sha256(app).hexdigest() + "  rfoundry-dm32-v9.9.9.bin", sums)
             rc, so, se, calls = self.run_flash([img, "--yes"], rfoundry(), True)
             self.assertEqual(rc, 0, so + se)
             self.assertEqual(calls, [("stub", "/dev/fake", app)])
             self.assertIn("SHA-256 verified", so)
 
+    def test_invalid_release_manifest_never_flashes(self):
+        app = app_image(4096)
+
+        for fault in ("ranges", "address", "sha256", "codec"):
+            with self.subTest(fault=fault):
+                with tempfile.TemporaryDirectory() as d:
+                    img = self.local(d, app)
+                    m = mf.generate(B, app, "v1", GIT)
+
+                    if fault == "ranges":
+                        m["ranges"] = [
+                            {"addr": "0x0300C000", "size": 2048},
+                            {"addr": "0x0300D000", "size": 2048}]
+                    elif fault == "address":
+                        m["ranges"][0]["addr"] = "0x03000000"
+                    elif fault == "sha256":
+                        m["image"]["sha256"] = "0" * 64
+                    elif fault == "codec":
+                        m["codec"]["profile"] = "foreign-codec"
+
+                    with open(os.path.splitext(img)[0] + ".json", "w") as f:
+                        f.write(mf.dumps(m))
+
+                    rc, out, err, calls = self.run_flash(
+                        [img, "--board", "dm32", "--yes"],
+                        rfoundry(), True)
+
+                    self.assertEqual(rc, 2, out + err)
+                    self.assertEqual(calls, [])
+
     def test_release_refuses_a_merged_image(self):
         sys.path.insert(0, os.path.join(HERE, "..", ".."))
         import release
         with tempfile.TemporaryDirectory() as d:
-            bp = self.local(d, sf.contiguous(B, app_image(20000), slot_image()), "rfoundry_dm1801pro_codec.bin")
+            bp = self.local(d, sf.contiguous(B, app_image(20000), slot_image()), "rfoundry_dm32_codec.bin")
             with self.assertRaises(SystemExit) as e:
-                release.main(["--board", "dm1801pro", "--version", "v9", "--bin", bp, "--out", os.path.join(d, "o"),
+                release.main(["--board", "dm32", "--version", "v9", "--bin", bp, "--out", os.path.join(d, "o"),
                               "--git", GIT, "--features", "", "--toolchain", ""])
         self.assertIn("codec slot", str(e.exception))
 
@@ -559,9 +649,9 @@ class Verify(unittest.TestCase):
         self.assertEqual(self.check(rfoundry("absent"))[0], 1)
         self.assertEqual(self.check(rfoundry("absent"), expect_codec=False)[0], 0)
         # the slot of another stock build (DM-32UV: 048 from the L01 file, 050 from NRFB) is a working codec too
-        self.assertIn("DMR voice is ready", self.check(rfoundry("dm1801pro-048"))[1])
-        self.assertEqual(self.check(rfoundry("dm1801pro-unknown"))[0], 1)
-        self.assertEqual(self.check(rfoundry("dm32-049"))[0], 1)
+        self.assertIn("DMR voice is ready", self.check(rfoundry("dm32-048"))[1])
+        self.assertEqual(self.check(rfoundry("dm32-unknown"))[0], 1)
+        self.assertEqual(self.check(rfoundry("dm1801pro-049"))[0], 1)
         self.assertEqual(self.check(None)[0], 0)				# no answer: told what to look for
 
 

@@ -94,6 +94,7 @@ class RegistryCarriesTheList(unittest.TestCase):
                 self.assertEqual(protect.carve(b, p["mem"], p["start"], p["end"]), [])
 
 
+@unittest.skipUnless(any(b.dfu_ids for b in boards.BOARDS.values()), "No supported USB DFU boards")
 class Writers(unittest.TestCase):
     """The rfoundry DFU route: a plan that would erase a protected sector is refused, and Dfu.run checks again before
     it sends anything."""

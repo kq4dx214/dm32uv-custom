@@ -18,6 +18,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 import zlib
 from unittest import mock
 
@@ -29,7 +30,7 @@ import home  # noqa: E402,F401 (the settings folder in a temporary folder)
 from rfoundry import boards, bootkey, cli, codecmap, codecsave, debuglink, fakedfu, manifest as mf, plan, state, stockfw  # noqa: E402
 from rfoundry import dfu as dfumod  # noqa: E402
 
-DM1701 = boards.get("dm1701")
+DM1701 = boards.BOARDS.get("dm1701")
 KEY = fakedfu.synthetic_key()
 
 
@@ -63,34 +64,27 @@ def placed():
 
 
 class NoDefaultBoard(unittest.TestCase):
-    """Nothing given names the radio: rfoundry asks on a terminal and refuses otherwise, never assumes one."""
+    """DX25 selects its sole supported board without prompting."""
 
-    def test_refuses_without_a_terminal(self):
+    def test_selects_dm32_without_a_terminal(self):
         with mock.patch("sys.stdin.isatty", return_value=False):
-            with self.assertRaises(cli.UsageError) as e:
-                cli.pick_board(None, "download")
-        for b in boards.BOARDS:
-            self.assertIn(b, str(e.exception))
+            self.assertIs(cli.pick_board(None, "download"), boards.get("dm32"))
 
-    def test_asks_on_a_terminal(self):
-        ids = sorted(boards.BOARDS)
-        with mock.patch("sys.stdin.isatty", return_value=True), mock.patch("builtins.input", return_value="2"), \
-                contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(cli.pick_board(None, "download").id, boards.by()[1].id)
-        self.assertEqual(cli.pick_board(ids[0], "download").id, ids[0])
+    def test_selects_dm32_on_a_terminal(self):
+        with mock.patch("sys.stdin.isatty", return_value=True), \
+                mock.patch("builtins.input") as prompt:
+            self.assertIs(cli.pick_board(None, "download"), boards.get("dm32"))
+            prompt.assert_not_called()
+
+    def test_explicit_board(self):
+        self.assertIs(cli.pick_board("dm32", "download"), boards.get("dm32"))
 
     def test_one_candidate_needs_no_question(self):
-        b = boards.by()[0]
+        b = boards.get("dm32")
         self.assertIs(cli.pick_board(None, "x", [b]), b)
 
-    def test_the_stock_file_names_the_board(self):
-        stock, profiles, _, _ = synthetic_stock()
-        prof = list(profiles.values())[0]
-        with mock.patch.object(stockfw, "PROFILES", profiles):
-            self.assertEqual(cli.stock_board(stock, None).id, prof["board"])
-            other = next(b for b in boards.BOARDS if b != prof["board"])
-            with self.assertRaises(cli.UsageError):
-                cli.stock_board(stock, other)
+    def test_only_dm32_is_registered(self):
+        self.assertEqual(set(boards.BOARDS), {"dm32"})
 
 
 class BuildOptions(unittest.TestCase):
@@ -177,48 +171,47 @@ class BuildOptions(unittest.TestCase):
 
 
 class StockPlacement(unittest.TestCase):
-    """The registry's stock-file boards ([codec] stock): tools/boards.py leaves their codec windows to stockfw, so the
-    checks it makes for a linker codec slot are made here."""
+    """DX25 DM32 codec placement and reserved flash protection."""
 
-    def test_stock_boards(self):
-        stock = [b for b in boards.BOARDS.values() if b.codec_stock]
-        self.assertTrue(stock)
-        for b in stock:
-            for h in b.codec_stock:
-                prof = stockfw.PROFILES[h]
-                self.assertEqual(prof["board"], b.id)
-                self.assertEqual(prof["codec_profile"], b.codec.id, "%s: every stock file holds the board's codec" % b.id)
-                if stockfw.codec_only(prof):
-                    self.assertNotEqual(prof["key_sha256"], b.key_sha256, "%s: a codec-only file" % b.id)
-                else:
-                    self.assertEqual(prof["key_sha256"], b.key_sha256, "%s: the DFU key is the stock file's" % b.id)
-            for a, n in b.codec.windows:
-                self.assertTrue(b.app_region[1] <= a and a + n <= b.flash_end,
-                                "%s: codec window 0x%08X+0x%X outside the flash the linker keeps free" % (b.id, a, n))
+    def setUp(self):
+        self.b = boards.get("dm32")
 
+    def test_dm32_codec_slot(self):
+        self.assertEqual(
+            list(self.b.codec.windows),
+            [(0x030E8000, 0x18000)])
 
-    def test_firmware_knows_every_placement(self):
-        """boards/<radio>/vocoder_<radio>.c pins each stock build where the merge puts it: its tag, the code's address,
-        length and CRC, the tables' address, length and CRC, and the codec id the board reports."""
-        import re
-        root = os.path.join(HERE, "..", "..", "..")
-        for b in [b for b in boards.BOARDS.values() if b.codec_stock]:
-            voc = open(os.path.join(root, "boards", b.id, "vocoder_%s.c" % b.id)).read()
-            nums = {int(x, 16) for x in re.findall(r"0x([0-9A-Fa-f]+)u", voc)}
-            self.assertIn('"%s"' % b.codec.id, voc)
-            for h in b.codec_stock:
-                prof = stockfw.PROFILES[h]
-                if not prof.get("placement"):
-                    continue
-                pl, pd = prof["placement"], prof["placed"]
-                for what, v in (("tag", pl["tag"]), ("code", pl["code"]), ("code length", prof["code"][1]),
-                                ("code CRC", pd["code"][0]), ("tables", pl.get("tables", prof["tables"][0])),
-                                ("tables length", pl.get("tables_len", prof["tables"][1])),
-                                ("tables CRC", pd["tables"][0])):
-                    self.assertIn(v, nums, "%s %s: %s 0x%X is not in vocoder_%s.c" % (b.id, prof["version"], what, v,
-                                                                                       b.id))
+    def test_codec_slot_outside_application(self):
+        for a, n in self.b.codec.windows:
+            self.assertLessEqual(self.b.app_region[1], a)
+            self.assertLessEqual(a + n, self.b.flash_end)
+
+    def test_codec_slot_ends_at_flash_boundary(self):
+        a, n = self.b.codec.windows[0]
+        self.assertEqual(a + n, self.b.flash_end)
+        self.assertEqual(self.b.flash_end, 0x03100000)
+
+    def test_supported_codec_versions(self):
+        for tag in (32, 37, 39, 40, 46, 47, 48, 49, 50):
+            with self.subTest(tag=tag):
+                self.assertTrue(
+                    self.b.codec_present("dm32-%03d" % tag))
+
+    def test_future_codec_identifiers(self):
+        for codec in ('dm32-999', 'dm32-1234', 'dm32-12345'):
+            with self.subTest(codec=codec):
+                self.assertTrue(self.b.codec_present(codec))
+
+    def test_invalid_codec_identifiers(self):
+        for codec in (None, "absent", "dm32-unknown", "dm32-invalid", "dm32-", "dm32-99", "dm32-123456", "md380-s11", ""):
+            with self.subTest(codec=codec):
+                self.assertFalse(self.b.codec_present(codec))
+
+    def test_legacy_dfu_stock_placement_not_used(self):
+        self.assertFalse(self.b.codec_stock)
 
 
+@unittest.skipUnless("dm1701" in boards.BOARDS, "Requires unsupported board: dm1701")
 class TwoStockFiles(unittest.TestCase):
     """A board whose codec comes from either of two stock files ([codec] stock lists both): the same codec, its tables
     at different addresses. The board's windows are the union of both layouts; each merge plans against its own."""
@@ -267,53 +260,46 @@ class TwoStockFiles(unittest.TestCase):
 
 
 class SectorMap(unittest.TestCase):
-    def test_f405_layout(self):
-        s = DM1701.sectors
-        self.assertEqual([x.index for x in s], list(range(3, 12)))
-        self.assertEqual(s[0].addr, 0x0800C000)
-        self.assertEqual(s[-1].end, 0x08100000)
-        for a, b in zip(s, s[1:]):
-            self.assertEqual(a.end, b.addr)
+    def test_dm32_layout(self):
+        b = boards.get("dm32")
+        s = b.sectors
+        self.assertEqual([x.index for x in s], [0, 1])
+        self.assertEqual(s[0].addr, 0x0300C000)
+        self.assertEqual(s[-1].end, 0x03100000)
+        self.assertEqual(s[0].end, s[1].addr)
+        self.assertEqual(s[0].size, 901120)
+        self.assertEqual(s[1].size, 98304)
 
     def test_codec_sectors(self):
-        self.assertEqual([x.index for x in DM1701.codec_sectors()], [10, 11])
-        ld = open(os.path.join(HERE, "..", "..", "..", "boards", "dm1701", "memory.ld")).read()
-        self.assertNotIn("FLASH2", ld)			# one region: no second image any more
+        b = boards.get("dm32")
+        self.assertEqual([x.index for x in b.codec_sectors()], [1])
+        self.assertEqual([(s.addr, s.size) for s in b.codec_sectors()],
+                         [(0x030E8000, 0x18000)])
 
-    def test_every_sector_key_aligned(self):
-        for s in DM1701.sectors:
-            self.assertEqual((s.addr - DM1701.app_base) % 1024, 0)
+    def test_every_sector_erase_aligned(self):
+        b = boards.get("dm32")
+        for s in b.sectors:
+            self.assertEqual(s.addr % 4096, 0)
+            self.assertEqual(s.size % 4096, 0)
 
     def test_linker_keeps_app_out_of_codec_sectors(self):
-        # the region starts at board.mk APP_BASE (__app_start) and ends below the codec sectors
-        ld = open(os.path.join(HERE, "..", "..", "..", "boards", "dm1701", "memory.ld")).read()
-        self.assertIn("ORIGIN = __app_start, LENGTH = 0x080C0000 - __app_start", ld)
-        self.assertEqual(DM1701.app_region, (0x0800C000, 0x080C0000))
-        first_codec = min(s.addr for s in DM1701.codec_sectors())
-        self.assertEqual(first_codec, 0x080C0000)
-        # the firmware looks for the codec where the merge puts it
-        voc = open(os.path.join(HERE, "..", "..", "..", "boards", "dm1701", "vocoder_dm1701.c")).read()
-        prof = stockfw.PROFILES["0314efd4c62625661a2d693261ae682dff8a1b075a30620f3dbda4be065de32d"]
-        self.assertIn("#define CODEC_TAG\t\t0x%04Xu" % prof["placement"]["tag"], voc)
-        self.assertIn("#define CODEC_CODE\t\t0x%08Xu" % prof["placement"]["code"], voc)
-        self.assertIn("#define CODEC_CRC\t\t0x%08Xu" % prof["placed"]["code"][0], voc)
-        self.assertIn("#define CODEC_TABLES_LEN\t0x%05Xu" % prof["placement"]["tables_len"], voc)
-        self.assertIn("#define CODEC_TABLES_CRC\t0x%08Xu" % prof["placed"]["tables"][0], voc)
-        self.assertIn('"%s"' % prof["codec_profile"], voc)
-        desc = open(os.path.join(HERE, "..", "..", "..", "platform", "stm32f4", "codec_desc.h")).read()
-        self.assertIn("#define CODEC_DESC_ADDR\t\t0x%08Xu" % stockfw.DESC_ADDR, desc)
-        self.assertIn("#define CODEC_DESC_MAGIC\t0x%08Xu" % stockfw.DESC_MAGIC, desc)
+        b = boards.get("dm32")
+        self.assertEqual(b.app_region, (0x0300C000, 0x030E8000))
+        self.assertEqual(b.app_region[1],
+                         min(s.addr for s in b.codec_sectors()))
 
-    def test_dm1801pro_matches_its_linker_script(self):
-        b = boards.get("dm1801pro")
-        self.assertEqual((b.app_base, b.flash_end, b.family), (0x0300C000, 0x03100000, boards.get("dm32").family))
-        self.assertEqual([(s.addr, s.size) for s in b.codec_sectors()], [(0x030E8000, 0x18000)])
-        self.assertEqual(b.codec.windows, boards.get("dm32").codec.windows)
-        self.assertEqual(b.protected, boards.get("dm32").protected)
-        ld = open(os.path.join(HERE, "..", "..", "..", "boards", "dm1801pro", "memory.ld")).read()
+        ld = Path(os.path.join(HERE, "..", "..", "..",
+                              "boards", "dm32", "memory.ld")).read_text(encoding="utf-8")
         self.assertIn("ORIGIN = __app_start, LENGTH = __codec_slot - __app_start", ld)
         self.assertIn("__codec_slot = 0x030E8000;", ld)
-        self.assertIs(boards.from_debuglink_name("DM-1801 Pro"), b)
+
+    def test_dm32_bootloader_protection(self):
+        b = boards.get("dm32")
+        self.assertEqual(b.rom_base, 0x03000000)
+        self.assertEqual(b.app_base, 0x0300C000)
+        self.assertEqual(b.flash_end, 0x03100000)
+        self.assertIs(boards.from_debuglink_name("DM-32UV"), b)
+        self.assertEqual(b.protected[0][0], 0x03000000)
 
     def test_open_firmware_cps_data(self):
         """Every board carries the MCU flash's base (area 5's origin in the open-firmware CPS) and its CPS radio
@@ -323,115 +309,128 @@ class SectorMap(unittest.TestCase):
                 self.assertEqual(b.rom_base, b.protected[0][0])
                 self.assertLess(b.rom_base, b.app_base)
                 self.assertTrue(all(isinstance(t, int) and 0 <= t < 64 for t in b.cps_radio_types))
-                toml = open(os.path.join(HERE, "..", "..", "..", "boards", b.id, "board.toml")).read()
+                toml = Path(os.path.join(HERE, "..", "..", "..", "boards", b.id, "board.toml")).read_text(encoding="utf-8")
                 self.assertEqual(bool(b.cps_radio_types), "[cps]" in toml)
 
 
 class Planning(unittest.TestCase):
+    """DX25 DM32 logical flash planning and protection tests."""
+
+    def setUp(self):
+        self.b = boards.get("dm32")
+        self.base = 0x0300C000
+        self.slot = 0x030E8000
+        self.end = 0x03100000
+
+    def image(self, size):
+        return b"\xA5" * size
+
+    def codec(self):
+        return [(self.slot, b"\x5A" * (self.end - self.slot))]
+
     def test_keep_small_image(self):
-        img = app_image(5000)
-        p = plan.make_plan(DM1701, [(DM1701.app_base, img)], plan.KEEP)
-        self.assertEqual([s.index for s in p.erase], [3])
-        self.assertEqual([s.index for s in p.kept], [10, 11])
-        st = p.writes[0]
-        self.assertEqual([n for n, _ in st.blocks], [2, 3, 4, 5, 6])
-        self.assertEqual(st.blocks[-1][1], img[4096:] + b"\xFF" * (5 * 1024 - len(img)))
+        img = self.image(5000)
+        p = plan.make_plan(self.b, [(self.base, img)], plan.KEEP)
+        self.assertEqual([s.index for s in p.erase], [0])
+        self.assertEqual([s.index for s in p.kept], [1])
+        blocks = p.writes[0].blocks
+        self.assertEqual([n for n, _ in blocks], [2, 3, 4, 5, 6])
+        self.assertEqual(blocks[-1][1], img[4096:] + b"\xFF" * 120)
 
     def test_keep_release_sized_image(self):
-        img = app_image(220780)
-        p = plan.make_plan(DM1701, [(DM1701.app_base, img)], plan.KEEP)
-        self.assertEqual([s.index for s in p.erase], [3, 4, 5, 6])
-        self.assertEqual(len(p.writes[0].blocks), 16)
-        self.assertEqual(len(p.writes[1].blocks), 64)
-        self.assertEqual(len(p.writes[2].blocks), 128)
-        self.assertEqual(len(p.writes[3].blocks), (220780 - 0x34000 - 1) // 1024 + 1)
-        self.assertEqual(b"".join(b for st in p.writes for _, b in st.blocks)[:len(img)], img)
-        skipped = [st.sector.index for st in p.steps if st.action == "skip"]
-        self.assertEqual(skipped, [7, 8, 9])	# application sectors the image doesn't reach
+        img = self.image(873484)
+        p = plan.make_plan(self.b, [(self.base, img)], plan.KEEP)
+        self.assertEqual([s.index for s in p.erase], [0])
+        self.assertEqual([s.index for s in p.kept], [1])
+        flat = b"".join(data for _, data in p.writes[0].blocks)
+        self.assertEqual(flat[:len(img)], img)
+        self.assertEqual(flat[len(img):], b"\xFF" * (len(flat) - len(img)))
 
     def test_keep_fills_whole_app_area(self):
-        img = app_image(0x080C0000 - 0x0800C000)
-        p = plan.make_plan(DM1701, [(DM1701.app_base, img)], plan.KEEP)
-        self.assertEqual([s.index for s in p.erase], [3, 4, 5, 6, 7, 8, 9])
+        img = self.image(self.slot - self.base)
+        p = plan.make_plan(self.b, [(self.base, img)], plan.KEEP)
+        self.assertEqual([s.index for s in p.erase], [0])
+        self.assertEqual(p.total_blocks, 880)
+        self.assertEqual([s.index for s in p.kept], [1])
 
     def test_second_range_refused(self):
-        """The firmware is one image from the base: a second range (as releases from before the codec moved carried for
-        sector 9) is refused anywhere, in both modes and on every board."""
-        img = app_image(5000)
-        for addr in (0x08060000, 0x080A0000, 0x080C0000, 0x080E0000, 0x0800F000, 0x08000000):
+        img = self.image(5000)
+        for addr in (self.base + 0x2000, self.slot,
+                     self.end, 0x03000000, self.base):
             for mode in (plan.KEEP, plan.MERGE):
-                csegs = placed()[1] if mode == plan.MERGE else []
-                with self.assertRaises(plan.PlanError, msg="%s %s" % (hex(addr), mode)):
-                    plan.make_plan(DM1701, [(DM1701.app_base, img), (addr, b"d" * 100)], mode, csegs)
-        with self.assertRaises(plan.PlanError):
-            plan.make_plan(boards.get("md380"), [(boards.get("md380").app_base, img), (0x080A0000, b"d" * 100)], plan.MERGE,
-                           [(a, b"\0" * n) for a, n in boards.get("md380").codec.windows])
+                codec = self.codec() if mode == plan.MERGE else []
+                with self.subTest(addr=hex(addr), mode=mode):
+                    with self.assertRaises(plan.PlanError):
+                        plan.make_plan(self.b, [(self.base, img),
+                                       (addr, b"\x11" * 100)], mode, codec)
 
     def test_image_into_codec_sector_refused(self):
-        img = app_image(0x080C0000 - 0x0800C000 + 1)
+        img = self.image(self.slot - self.base + 1)
         for mode in (plan.KEEP, plan.MERGE):
+            codec = self.codec() if mode == plan.MERGE else []
             with self.assertRaises(plan.PlanError):
-                plan.make_plan(DM1701, [(DM1701.app_base, img)], mode)
+                plan.make_plan(self.b, [(self.base, img)], mode, codec)
 
-    def test_merge_writes_codec_sectors(self):
-        prof, segs = placed()
-        (ca, mc), (ta, mt), (da, desc) = segs
-        img = app_image(100000)
-        p = plan.make_plan(DM1701, [(DM1701.app_base, img)], plan.MERGE, segs, DM1701.merge_windows(prof))
-        self.assertEqual([s.index for s in p.erase], [3, 4, 5, 10, 11])
+    def test_merge_writes_codec_sector(self):
+        img = self.image(100000)
+        codec = self.codec()
+        p = plan.make_plan(self.b, [(self.base, img)], plan.MERGE, codec)
+        self.assertEqual([s.index for s in p.erase], [0, 1])
         self.assertEqual(p.kept, [])
-        s11 = [st for st in p.writes if st.sector.index == 11][0]
-        flat = b"".join(b for _, b in s11.blocks)
-        flat += b"\xFF" * (0x20000 - len(flat))
-        end = ta + len(mt) - 0x080E0000
-        self.assertEqual(flat[:end], mt[0x080E0000 - ta:])			# the tables' tail
-        at = ca - 0x080E0000
-        self.assertEqual(flat[end:at], b"\xFF" * (at - end))
-        self.assertEqual(flat[at:at + len(mc)], mc)				# the code, moved
-        self.assertEqual(flat[0x1FF80:], desc)					# the descriptor
-        self.assertEqual(flat[at + len(mc):0x1FF80], b"\xFF" * (0x1FF80 - at - len(mc)))
+        self.assertEqual(p.writes[0].content, "app")
+        self.assertEqual(p.writes[1].content, "codec")
+        flat = b"".join(data for _, data in p.writes[1].blocks)
+        self.assertEqual(flat, codec[0][1])
+        self.assertEqual(len(p.writes[1].blocks), 96)
 
     def test_merge_needs_whole_codec(self):
-        prof, segs = placed()
-        with self.assertRaises(plan.PlanError):
-            plan.make_plan(DM1701, [(DM1701.app_base, app_image(1000))], plan.MERGE, segs[:2],
-                           DM1701.merge_windows(prof))
+        for codec in ([], [(self.slot, b"\x00" * 1024)]):
+            with self.assertRaises(plan.PlanError):
+                plan.make_plan(self.b, [(self.base, self.image(1000))],
+                               plan.MERGE, codec)
 
     def test_keep_rejects_codec_data(self):
         with self.assertRaises(plan.PlanError):
-            plan.make_plan(DM1701, [(DM1701.app_base, app_image(1000))], plan.KEEP, [(0x08074714, b"\0" * 4)])
+            plan.make_plan(self.b, [(self.base, self.image(1000))],
+                           plan.KEEP, self.codec())
 
     def test_bootloader_and_bounds(self):
+        for addr in (0x03000000, 0x03008000,
+                     self.base + 1024, self.end):
+            with self.assertRaises(plan.PlanError):
+                plan.make_plan(self.b, [(addr, self.image(2048))], plan.KEEP)
         with self.assertRaises(plan.PlanError):
-            plan.make_plan(DM1701, [(0x08008000, b"\0" * 2048)], plan.KEEP)
-        with self.assertRaises(plan.PlanError):
-            plan.make_plan(DM1701, [(0x0800C400, b"\0" * 2048)], plan.KEEP)	# not at the vector table
-        with self.assertRaises(plan.PlanError):
-            plan.make_plan(DM1701, [], plan.KEEP)
+            plan.make_plan(self.b, [], plan.KEEP)
+
+    def test_merge_rejects_protected_or_out_of_bounds_data(self):
+        for addr in (0x03000000, self.end):
+            with self.assertRaises(plan.PlanError):
+                plan.make_plan(self.b, [(self.base, self.image(1000))],
+                               plan.MERGE, self.codec() + [(addr, b"\x00")])
 
     def test_sector_order(self):
-        """An install runs in the board's sector order, as before; only a codec move (vector_last) erases the vector
-        table's sector first and writes it last"""
-        for bid in ("dm1701", "mduv380", "md380", "md9600"):
-            b = boards.get(bid)
-            p = plan.make_plan(b, [(b.app_base, app_image(0x30000))], plan.KEEP)
-            self.assertEqual(p.erase_order, p.erase, bid)
-            self.assertEqual(p.write_order, p.writes, bid)
-            self.assertNotIn("order:", "\n".join(p.describe()))
-            m = plan.make_plan(b, [(b.app_base, app_image(0x30000))], plan.KEEP, vector_last=True)
-            self.assertEqual(m.erase_order[0].addr, b.app_base, bid)
-            self.assertEqual(m.write_order[-1].sector.addr, b.app_base, bid)
-            self.assertEqual(sorted(s.addr for s in m.erase_order), sorted(s.addr for s in p.erase))
-            self.assertIn("written last", "\n".join(m.describe()))
-            self.assertEqual(cli.Decision(plan.MERGE, "x").moves, False)
+        args = (self.b, [(self.base, self.image(10000))],
+                plan.MERGE, self.codec())
+        p = plan.make_plan(*args)
+        self.assertEqual(p.erase_order, p.erase)
+        self.assertEqual(p.write_order, p.writes)
+        self.assertNotIn("order:", "\n".join(p.describe()))
+        m = plan.make_plan(*args, vector_last=True)
+        self.assertEqual(m.erase_order[0].addr, self.base)
+        self.assertEqual(m.write_order[-1].sector.addr, self.base)
+        self.assertEqual(sorted(s.addr for s in m.erase_order),
+                         sorted(s.addr for s in p.erase))
+        self.assertIn("written last", "\n".join(m.describe()))
 
     def test_describe_names_every_sector(self):
-        p = plan.make_plan(DM1701, [(DM1701.app_base, app_image(30000))], plan.KEEP)
+        p = plan.make_plan(self.b, [(self.base, self.image(30000))], plan.KEEP)
         text = "\n".join(p.describe())
-        for i in range(3, 12):
-            self.assertIn("sector %2d" % i, text)
-        self.assertIn("erase 2 sector(s): 3, 4", text)
-        self.assertIn("never erased or written: codec sector(s) 10, 11", text)
+        self.assertIn("sector  0", text)
+        self.assertIn("sector  1", text)
+        self.assertIn("erase 1 sector(s): 0", text)
+        self.assertIn("never erased or written: codec sector(s) 1", text)
+        self.assertIn("never erased or written: the bootloader 0x03000000..0x0300BFFF", text)
+
 
 
 class RenamedFolder(unittest.TestCase):
@@ -455,81 +454,94 @@ class RenamedFolder(unittest.TestCase):
 
 class Manifests(unittest.TestCase):
     def test_generate_and_verify(self):
+        b = boards.get("dm32")
         img = app_image(220780)
-        m = mf.generate(DM1701, img, "v1.2.3", "a" * 40, "FM,DMR", "gcc 13.3")
-        self.assertEqual(m["sectors"], [3, 4, 5, 6])
-        self.assertEqual(m["codec"]["sectors"], [10, 11])
-        self.assertEqual(m["codec"]["profile"], "dm1701-v0206-csv-s11")
+        m = mf.generate(b, img, "v1.2.3", "a" * 40, "FM,DMR", "test")
+        self.assertEqual(m["sectors"], [0])
+        self.assertEqual(m["codec"]["sectors"], [1])
+        self.assertEqual(m["codec"]["profile"], "dm32-049")
         self.assertFalse(m["codec"]["included"])
-        self.assertEqual(m["ranges"], [{"addr": "0x0800C000", "size": 220780}])
-        self.assertEqual(m["image"]["file"], "rfoundry-dm1701-v1.2.3.bin")
+        self.assertEqual(m["ranges"], [{"addr": "0x0300C000", "size": 220780}])
+        self.assertEqual(m["image"]["file"], "rfoundry-dm32-v1.2.3.bin")
         m2 = json.loads(mf.dumps(m))
-        self.assertIs(mf.verify(m2, img), DM1701)
-        self.assertIs(mf.verify(m2, img, "dm1701"), DM1701)
+        self.assertIs(mf.verify(m2, img), b)
+        self.assertIs(mf.verify(m2, img, "dm32"), b)
 
     def test_verify_refusals(self):
+        b = boards.get("dm32")
         img = app_image(4096)
-        m = mf.generate(DM1701, img, "v1", "b" * 40)
+        m = mf.generate(b, img, "v1", "b" * 40)
+
+        changed = img[:-1] + bytes([img[-1] ^ 1])
         with self.assertRaises(mf.ManifestError):
-            mf.verify(m, img[:-1] + b"\0")				# hash
-        with self.assertRaises(mf.ManifestError):
-            mf.verify(m, img, "dm32")				# wrong radio
+            mf.verify(m, changed)
+
+        with self.assertRaisesRegex(KeyError, "unknown board"):
+            mf.verify(m, img, "dm1701")
+
         old = json.loads(mf.dumps(m))
-        old["format"] = "odr-release/1"			# written before the project was renamed
-        self.assertIs(mf.verify(old, img), DM1701)
+        old["format"] = "odr-release/1"
+        self.assertIs(mf.verify(old, img), b)
+
         bad = json.loads(mf.dumps(m))
         bad["format"] = "rfoundry-release/9"
         with self.assertRaises(mf.ManifestError):
             mf.verify(bad, img)
+
         bad = json.loads(mf.dumps(m))
-        bad["codec"]["profile"] = "dm1701-v0206-csv"	# a release from before the codec moved
+        bad["codec"]["profile"] = "invalid-codec"
         with self.assertRaises(mf.ManifestError):
             mf.verify(bad, img)
 
     def test_generate_refuses_codec_overlap(self):
+        b = boards.get("dm32")
         with self.assertRaises(mf.ManifestError):
-            mf.generate(DM1701, app_image(0x080C0000 - 0x0800C000 + 4), "v1", "c" * 40)
+            mf.generate(b, app_image(0x030E8000 - 0x0300C000 + 4), "v1", "c" * 40)
 
     def test_release_tool(self):
         sys.path.insert(0, os.path.join(HERE, "..", ".."))
         import release
+        b = boards.get("dm32")
         img = app_image(12345)
+
         with tempfile.TemporaryDirectory() as d:
             bp = os.path.join(d, "in.bin")
-            open(bp, "wb").write(img)
             out = os.path.join(d, "dist")
-            with contextlib.redirect_stdout(io.StringIO()):
-                release.main(["--board", "dm1701", "--version", "v9.9.9", "--bin", bp, "--out", out, "--git", "d" * 40,
-                              "--features", "FM", "--toolchain", "test"])
-                release.main(["--board", "dm1701", "--version", "v9.9.9", "--bin", bp, "--out", out, "--git", "d" * 40,
-                              "--features", "FM", "--toolchain", "test"])	# again: SHA256SUMS not duplicated
-            m = mf.load(os.path.join(out, "rfoundry-dm1701-v9.9.9.json"))
-            self.assertIs(mf.verify(m, open(os.path.join(out, "rfoundry-dm1701-v9.9.9.bin"), "rb").read()), DM1701)
-            sums = open(os.path.join(out, "SHA256SUMS")).read().splitlines()
-            self.assertEqual(len(sums), 2)
-            self.assertIn(hashlib.sha256(img).hexdigest() + "  rfoundry-dm1701-v9.9.9.bin", sums)
-            # a merged image is refused: the codec where this layout puts it (its first word), or where merges before
-            # the move did (the stock code, here a stand-in profile's)
-            code = struct.pack("<I", stockfw.CODEC_SIG) + bytes(random.Random(5).randrange(256) for _ in range(252))
-            fake = {"board": "dm1701", "code": (0x08074714, len(code), hashlib.sha256(code).hexdigest())}
-            for at, data in ((0x080E3A74, code[:4]), (0x08074714, code)):
-                merged = bytearray(b"\xFF" * (at - 0x0800C000 + len(data)))
-                merged[:len(img)] = img
-                merged[at - 0x0800C000:] = data
-                open(bp, "wb").write(merged)
-                with mock.patch.dict(stockfw.PROFILES, {"stand-in": fake}):
-                    with self.assertRaises(SystemExit) as e:
-                        release.check_no_codec(DM1701, bytes(merged))
-                    self.assertIn("codec signature", str(e.exception))
-                    with self.assertRaises(SystemExit):
-                        release.main(["--board", "dm1701", "--version", "v9", "--bin", bp, "--out", out, "--git", "d" * 40,
-                                      "--features", "", "--toolchain", ""])
-            # the image's own code may hold the codec's first word at a stock address: that's a push, not the codec
-            mine = bytearray(b"\xFF" * (0x08074714 - 0x0800C000 + 4))
-            mine[:len(img)] = img
-            struct.pack_into("<I", mine, 0x08074714 - 0x0800C000, stockfw.CODEC_SIG)
-            release.check_no_codec(DM1701, bytes(mine))
 
+            with open(bp, "wb") as f:
+                f.write(img)
+
+            args = ["--board", "dm32", "--version", "v9.9.9",
+                    "--bin", bp, "--out", out, "--git", "d" * 40,
+                    "--features", "FM", "--toolchain", "test"]
+
+            with contextlib.redirect_stdout(io.StringIO()):
+                release.main(args)
+                release.main(args)
+
+            m = mf.load(os.path.join(out, "rfoundry-dm32-v9.9.9.json"))
+
+            with open(os.path.join(out, "rfoundry-dm32-v9.9.9.bin"), "rb") as f:
+                packaged = f.read()
+
+            self.assertEqual(packaged, img)
+            self.assertIs(mf.verify(m, packaged), b)
+            self.assertFalse(m["codec"]["included"])
+
+            with open(os.path.join(out, "SHA256SUMS")) as f:
+                sums = f.read().splitlines()
+
+            self.assertEqual(len(sums), 2)
+            self.assertIn(hashlib.sha256(img).hexdigest() +
+                          "  rfoundry-dm32-v9.9.9.bin", sums)
+
+            with open(bp, "wb") as f:
+                f.write(app_image(0x030E8000 - 0x0300C000 + 4))
+
+            with self.assertRaises(SystemExit):
+                release.main(args)
+
+    @unittest.skipUnless(any(b.build_options for b in boards.BOARDS.values()), "No supported board has build options")
     def test_release_build_option(self):
         """--build-option: a non-default value of a board's [[build_options]] gets its own names and manifest field;
         an unknown option or value is refused."""
@@ -557,6 +569,7 @@ class Manifests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 release.main(common[:1] + ["no-such-board"] + common[2:])
 
+    @unittest.skipUnless("db25d" in boards.BOARDS, "DB25-D is not supported")
     def test_release_needs_the_first_stage(self):
         """The DB25-D's image goes to 0x0300C000, its first stage's sector: the application alone is refused, the
         install image (first stage, then the application) is released."""
@@ -582,87 +595,53 @@ class Manifests(unittest.TestCase):
 
 
 class SingleImage(unittest.TestCase):
-    """The DM-1701 image is one range, sectors 3-9 (docs/spec/codec-placement.md); a release from before the codec
-    moved (two ranges, the old codec profile) is refused by rfoundry and by the old route."""
+    """DX25 single-image release safety."""
 
-    def run_release(self, d, size=30000, name="rfoundry_dm1701"):
-        sys.path.insert(0, os.path.join(HERE, "..", ".."))
-        import release
-        bp = os.path.join(d, name + ".bin")
-        open(bp, "wb").write(app_image(size))
-        out = os.path.join(d, "dist")
-        with contextlib.redirect_stdout(io.StringIO()):
-            release.main(["--board", "dm1701", "--version", "v9.9.9", "--bin", bp, "--out", out, "--git", "d" * 40,
-                          "--features", "FM", "--toolchain", "test"])
-        return out
-
-    def old_release(self, d):
-        """A release laid out as before the codec moved: application + sector 9 data, the old codec profile"""
-        img, data = app_image(30000), app_image(9000, seed=4)
-        m = mf.generate(DM1701, img, "v0.9.0", "e" * 40)
-        m["ranges"].append({"addr": "0x080A0000", "size": len(data)})
-        m["image"]["size"] = len(img) + len(data)
-        m["image"]["sha256"] = hashlib.sha256(img + data).hexdigest()
-        m["codec"]["profile"] = "dm1701-v0206-csv"
-        bp = os.path.join(d, "rfoundry-dm1701-v0.9.0.bin")
-        open(bp, "wb").write(img + data)
-        open(os.path.join(d, "rfoundry-dm1701-v0.9.0.json"), "w").write(mf.dumps(m))
-        return bp, m, img + data
+    def setUp(self):
+        self.b = boards.get("dm32")
+        self.img = app_image(4096)
+        self.m = mf.generate(self.b, self.img, "v1", "a" * 40)
 
     def test_release_is_one_range(self):
-        with tempfile.TemporaryDirectory() as d:
-            out = self.run_release(d, size=0x080C0000 - 0x0800C000)		# all of sectors 3-9
-            whole = open(os.path.join(out, "rfoundry-dm1701-v9.9.9.bin"), "rb").read()
-            m = mf.load(os.path.join(out, "rfoundry-dm1701-v9.9.9.json"))
-            self.assertEqual(m["sectors"], [3, 4, 5, 6, 7, 8, 9])
-            self.assertEqual(m["ranges"], [{"addr": "0x0800C000", "size": len(whole)}])
-            self.assertIs(mf.verify(m, whole), DM1701)
-        with tempfile.TemporaryDirectory() as d:
-            with self.assertRaises(SystemExit):
-                self.run_release(d, size=0x080C0000 - 0x0800C000 + 4)		# into codec sector 10
+        self.assertEqual(self.m["ranges"], [
+            {"addr": "0x0300C000", "size": len(self.img)}])
+        self.assertIs(mf.verify(self.m, self.img), self.b)
 
-    def test_old_release_refused(self):
-        with tempfile.TemporaryDirectory() as d:
-            _, m, whole = self.old_release(d)
-            with self.assertRaises(mf.ManifestError) as e:
-                mf.verify(m, whole)
-            self.assertIn("2 flash ranges", str(e.exception))
-            m1 = json.loads(mf.dumps(m))
-            m1["ranges"] = m1["ranges"][:1]
-            m1["ranges"][0]["size"] = len(whole)
-            with self.assertRaises(mf.ManifestError) as e:
-                mf.verify(m1, whole)
-            self.assertIn("dm1701-v0206-csv", str(e.exception))
+    def test_multiple_ranges_refused(self):
+        self.m["ranges"] = [
+            {"addr": "0x0300C000", "size": 2048},
+            {"addr": "0x0300D000", "size": 2048}]
+        with self.assertRaisesRegex(mf.ManifestError, "2 flash ranges"):
+            mf.verify(self.m, self.img)
 
-    def merge_cli(self, image, extra=()):
-        """rfoundry merge with the synthetic stock file and key (the real profile and key hash are patched out)."""
-        stock, profiles, _, _ = synthetic_stock()
-        with tempfile.TemporaryDirectory() as d:
-            sp, op = os.path.join(d, "stock.bin"), os.path.join(d, "merged.bin")
-            open(sp, "wb").write(stock)
-            with mock.patch.dict(stockfw.PROFILES, profiles, clear=True), \
-                    mock.patch.object(dfumod, "check_key", lambda k, b: k), \
-                    mock.patch.object(stockfw, "derive_key", lambda s, want=None: KEY):
-                rc, out, err = run_cli(["merge", image, "--stock", sp, "-o", op] + list(extra))
-            return rc, out, err, (open(op, "rb").read() if os.path.exists(op) else b"")
+    def test_bootloader_address_refused(self):
+        self.m["ranges"][0]["addr"] = "0x03000000"
+        with self.assertRaisesRegex(mf.ManifestError, "application base"):
+            mf.verify(self.m, self.img)
 
-    def test_cli_merge_of_a_release_image(self):
-        with tempfile.TemporaryDirectory() as d:
-            out = self.run_release(d)
-            rc, so, se, merged = self.merge_cli(os.path.join(out, "rfoundry-dm1701-v9.9.9.bin"))
-        self.assertEqual(rc, 0, so + se)
-        self.assertEqual(merged[:30000], app_image(30000))
-        self.assertEqual(merged[30000:0x080D19F0 - 0x0800C000], b"\xFF" * (0x080D19F0 - 0x0800C000 - 30000))
-        for a, data in placed()[1]:
-            self.assertEqual(merged[a - 0x0800C000:][:len(data)], data)
-        self.assertEqual(len(merged), 0x08100000 - 0x0800C000)
-        with tempfile.TemporaryDirectory() as d:
-            bp, _, _ = self.old_release(d)
-            rc, so, se, _ = self.merge_cli(bp)
-        self.assertNotEqual(rc, 0)
+    def test_wrong_application_address_refused(self):
+        self.m["ranges"][0]["addr"] = "0x0300D000"
+        with self.assertRaisesRegex(mf.ManifestError, "application base"):
+            mf.verify(self.m, self.img)
+
+    def test_range_size_mismatch_refused(self):
+        self.m["ranges"][0]["size"] -= 4
+        with self.assertRaisesRegex(mf.ManifestError, "ranges"):
+            mf.verify(self.m, self.img)
+
+    def test_foreign_board_manifest_refused(self):
+        self.m["board"] = "dm1701"
+        with self.assertRaises(mf.ManifestError):
+            mf.verify(self.m, self.img)
+
+    def test_foreign_codec_profile_refused(self):
+        self.m["codec"]["profile"] = "md380-s11"
+        with self.assertRaisesRegex(mf.ManifestError, "codec profile"):
+            mf.verify(self.m, self.img)
 
 
 class OtherRadioStock(unittest.TestCase):
+    @unittest.skipUnless('dm1701' in boards.BOARDS, 'Requires unsupported board: dm1701')
     def test_flash_refuses_another_radios_file_by_name_before_the_key(self):
         """rfoundry flash --stock with another radio's file and no --key: named as such, not "could not derive the
         bootloader key" (the key is derived before the codec is extracted)."""
@@ -716,6 +695,7 @@ class NoCodecFile(unittest.TestCase):
                 cli.stock_codec(data, None, "dm1701")
             self.assertEqual(str(e.exception), msg)
 
+    @unittest.skipUnless('dm1701' in boards.BOARDS, 'Requires unsupported board: dm1701')
     def test_flash_with_it_as_the_stock_file(self):
         data, patch = self.stand_in()
         img = app_image(220780)
@@ -746,6 +726,7 @@ class NoCodecFile(unittest.TestCase):
 
 
 class WaitForDfu(unittest.TestCase):
+    @unittest.skipUnless('md380' in boards.BOARDS, 'Requires unsupported board: md380')
     def test_no_bootloader_raises_the_hint_not_a_format_error(self):
         with mock.patch.object(dfumod, "find", return_value=[]):
             with self.assertRaises(cli.UsageError) as cm:
@@ -776,10 +757,11 @@ class NormalMode(unittest.TestCase):
         declared = mock.Mock(dfu_layout="@Internal Flash /0x0800C000/01*016Kg,01*064Kg,07*128Kg")
         self.assertFalse(dfumod.normal_mode(self.LOADER, declared))	# white space doesn't count
         self.assertTrue(dfumod.normal_mode(["@Internal Flash /0x0800C000/01*016Kg"], declared))
-        for b in ("md380", "dm1701"):					# their boards declare the layout read on a radio
+        for b in (b for b in ("md380", "dm1701") if b in boards.BOARDS):					# their boards declare the layout read on a radio
             self.assertFalse(dfumod.normal_mode(self.LOADER, boards.get(b)))
             self.assertTrue(dfumod.normal_mode(self.NORMAL, boards.get(b)))
 
+    @unittest.skipUnless('dm1701' in boards.BOARDS, 'Requires unsupported board: dm1701')
     def test_rfoundry_refuses_without_a_dfu_request(self):
         board, dev = self.device(self.NORMAL)
         with self.assertRaises(cli.UsageError) as cm:
@@ -789,6 +771,7 @@ class NormalMode(unittest.TestCase):
         board, dev = self.device(self.LOADER)
         cli.check_bootloader(fakedfu.FakeUsb([dev]), dev, board, log=lambda s: None)
 
+    @unittest.skipUnless('dm1701' in boards.BOARDS, 'Requires unsupported board: dm1701')
     def test_stm32_dfu_refuses_without_a_dfu_request(self):
         sys.path.insert(0, os.path.join(HERE, "..", ".."))
         import stm32_dfu
@@ -801,24 +784,27 @@ class NormalMode(unittest.TestCase):
 
 
 class OldRouteGuard(unittest.TestCase):
-    def test_stm32_dfu_refuses_a_release_image_with_two_ranges(self):
-        """A release from before the codec moved holds the application and its sector 9 data back to back; written as
-        one image the data would land over the application. The manifest next to it says so."""
+    def test_stm32_dfu_refuses_dm32(self):
         sys.path.insert(0, os.path.join(HERE, "..", ".."))
         import stm32_dfu
-        with tempfile.TemporaryDirectory() as d:
-            bp, _, _ = SingleImage().old_release(d)
-            err = io.StringIO()
-            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
-                rc = stm32_dfu.main([bp, "--model", "dm1701", "--dry-run"])
-            self.assertEqual(rc, 2)
-            self.assertIn("2 flash ranges", err.getvalue())
-            os.makedirs(os.path.join(d, "x"))
-            out1 = SingleImage().run_release(os.path.join(d, "x"))
-            err = io.StringIO()
-            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
-                rc = stm32_dfu.main([os.path.join(out1, "rfoundry-dm1701-v9.9.9.bin"), "--model", "dm1701", "--dry-run"])
-            self.assertEqual(rc, 0, err.getvalue())					# one range: as before
+
+        self.assertEqual(stm32_dfu.RFOUNDRY_BOARDS, [])
+        self.assertEqual(stm32_dfu.REGIONS, [])
+
+        for args in (
+            ["nonexistent.bin", "--model", "dm32", "--dry-run"],
+            ["nonexistent.bin", "--model", "dm32", "--force"],
+            ["--list"],
+        ):
+            with self.subTest(args=args):
+                err = io.StringIO()
+                with mock.patch.object(stm32_dfu, "open_device") as device:
+                    with contextlib.redirect_stderr(err):
+                        rc = stm32_dfu.main(args)
+
+                self.assertEqual(rc, 2)
+                self.assertIn("no supported STM32 boards", err.getvalue())
+                device.assert_not_called()
 
 
 # The MD-9600's stock builds (board.toml [codec] stock), the first two being 06.09 CSV and 16.45 CSV, their tables at
@@ -946,6 +932,7 @@ class StockLibrary(unittest.TestCase):
         with self.assertRaises(stockfw.StockError):
             stockfw.parse_container(data[:0x300])		# the segment runs past the end
 
+    @unittest.skipUnless('md380' in boards.BOARDS, 'Requires unsupported board: md380')
     def test_md380_board(self):
         b = boards.get("md380")
         self.assertTrue(b.releasable)
@@ -954,7 +941,7 @@ class StockLibrary(unittest.TestCase):
         self.assertEqual(b.codec_former, ["md380-d2032-s11"])	# sectors 8-11, before the application took 8-10
         # every build's codec is all in sector 11: an update keeps it
         self.assertEqual([s.index for s in b.codec_sectors()], [11])
-        ld = open(os.path.join(HERE, "..", "..", "..", "boards", "md380", "memory.ld")).read()
+        ld = Path(os.path.join(HERE, "..", "..", "..", "boards", "md380", "memory.ld")).read()
         self.assertIn("ORIGIN = __app_start, LENGTH = 0x080E0000 - __app_start", ld)
         self.assertEqual(b.app_region, (0x0800C000, 0x080E0000))
         self.assertIn((stockfw.DESC_ADDR, stockfw.DESC_LEN), b.codec.windows)
@@ -980,6 +967,7 @@ class StockLibrary(unittest.TestCase):
                          "e1a1a11a84d9afd2d2ceed61be8395e32a8034785abd0be0236478f7d8609f43")
         self.assertEqual(stockfw.identify(b"x"), None)
 
+    @unittest.skipUnless('md380' in boards.BOARDS, 'Requires unsupported board: md380')
     def test_md380_extract_merge_and_plan(self):
         """A synthetic file with the D002.032 layout: the code moved to sector 11, the five table windows at their stock
         addresses, the descriptor; the merge plan writes sectors 3-7 and the codec sectors, a keep plan only 3-7."""
@@ -1004,6 +992,7 @@ class StockLibrary(unittest.TestCase):
         p = plan.make_plan(b, [(b.app_base, img)], plan.KEEP)
         self.assertEqual([s.index for s in p.erase], [3, 4, 5, 6, 7, 8, 9, 10])
 
+    @unittest.skipUnless('md380' in boards.BOARDS, 'Requires unsupported board: md380')
     def test_md380_3514_merge(self):
         """An MD-380 D35.14 file: the UV380 family's codec with three table windows, all moved into sector 11 after the
         code; the same application fits."""
@@ -1022,6 +1011,7 @@ class StockLibrary(unittest.TestCase):
         with self.assertRaises(plan.PlanError):		# the application can't reach the codec sector
             plan.make_plan(b, [(b.app_base, app_image(0x080E0000 - 0x0800C000 + 4))], plan.KEEP)
 
+    @unittest.skipUnless('md9600' in boards.BOARDS, 'Requires unsupported board: md9600')
     def test_md9600_board(self):
         b = boards.get("md9600")
         self.assertTrue(b.releasable)
@@ -1041,6 +1031,7 @@ class StockLibrary(unittest.TestCase):
         self.assertIs(boards.from_debuglink_name("MD-9600"), b)
         self.assertEqual(b.key_sha256, stockfw.MD9600_KEY_SHA256)
 
+    @unittest.skipUnless('md9600' in boards.BOARDS, 'Requires unsupported board: md9600')
     def test_md9600_profiles(self):
         mine = [p for p in stockfw.PROFILES.values() if p["board"] == "md9600"]
         self.assertEqual([p["version"] for p in mine][:2], ["V06.09 CSV", "V16.45 CSV"])
@@ -1101,6 +1092,7 @@ class StockLibrary(unittest.TestCase):
             self.assertIn(".tag = 0x%04xu" % p["placement"]["tag"], src)
             self.assertIn(".code_len = 0x%xu" % p["code"][1], src)
 
+    @unittest.skipUnless('md9600' in boards.BOARDS, 'Requires unsupported board: md9600')
     def test_md9600_extract_merge_and_plan(self):
         """A synthetic file with each MD-9600 layout: the code moved to sector 11, the tables to sector 10, the
         descriptor; the merge plan writes sectors 3-7 and 10-11, a keep plan only 3-7; an application filling 3-9
@@ -1152,6 +1144,7 @@ class StockLibrary(unittest.TestCase):
         self.assertGreater(sum(a != b for a, b in zip(vote, KEY)), 200)	# the plain vote is far off
         self.assertEqual(stockfw.derive_key(stock, hashlib.sha256(KEY).hexdigest()), KEY)
 
+    @unittest.skipUnless('dm1701' in boards.BOARDS, 'Requires unsupported board: dm1701')
     def test_real_profile_table(self):
         p = stockfw.PROFILES["0314efd4c62625661a2d693261ae682dff8a1b075a30620f3dbda4be065de32d"]
         self.assertEqual(p["codec_profile"], DM1701.codec.id)
@@ -1217,6 +1210,7 @@ class FirmwareProfiles(unittest.TestCase):
             self.assertEqual(int(count.group(1)), len(listed), board)
         return {structs[n] for n in listed}
 
+    @unittest.skipUnless(all(b in boards.BOARDS for b in ('mduv380', 'md380', 'dm1701')), 'Requires legacy STM32 firmware profiles')
     def test_every_profile_in_the_firmware(self):
         for board in ("mduv380", "md380", "dm1701"):
             want = set()
@@ -1241,6 +1235,7 @@ class Dm1701Builds(unittest.TestCase):
     V0206N = "4230c8d0aabf15f3f165c29a118a5f8f9b906a2d9b7d215c1d8a7bc0e3978bd9"
     V0203N = "0a23d563fba04a1874c1e4eb4c0c23bf86e1d17da37cd3681f06ea71ad9c800a"
 
+    @unittest.skipUnless('dm1701' in boards.BOARDS, 'Requires unsupported board: dm1701')
     def test_board(self):
         own = [self.V0206, self.V0201, self.V0202, self.V0203, self.V0206N, self.V0203N]
         self.assertEqual(DM1701.codec_stock[:6], own)
@@ -1374,6 +1369,7 @@ class Dm1701Builds(unittest.TestCase):
                 self.assertEqual((o6["len"], o7["len"]), (96, 3072), m["profile"])
                 self.assertEqual(o7["start"] - (o6["start"] + o6["len"]), gap, m["profile"])
 
+    @unittest.skipUnless('dm1701' in boards.BOARDS, 'Requires unsupported board: dm1701')
     def test_synthetic_merge(self):
         """A V02.01 file merges, splits and reads back from a readout like V02.06; its descriptor carries tag 0x0203."""
         stock, profiles, _, _ = stockfw.build_synthetic_stock(KEY, random.Random(201), self.V0201)
@@ -1434,6 +1430,7 @@ class Rt10Map(unittest.TestCase):
             self.assertEqual(a[k], [], k)
 
 
+@unittest.skipUnless("md9600" in boards.BOARDS, "Requires unsupported board: md9600")
 class Md9600Files(unittest.TestCase):
     """The TYT MD-9600 files as codec sources for the DM-1701 (codec-dm1701.md "MD-9600 files"): an open-firmware
     install leaves their codec on the radio. They give the codec only, encrypted with the MD-9600's key; the merge
@@ -1565,11 +1562,12 @@ class Md9600Files(unittest.TestCase):
         self.assertNotIn("MD-9600", cli.stock_hint(DM1701, key=True), "the key's hint names only files that give it")
 
 
+@unittest.skipUnless("mduv380" in boards.BOARDS, "MDUV380 is not supported")
 class MdUv380(unittest.TestCase):
     """The MD-UV380 family: TYT and Retevis files from 18.11 to 219.74, one codec, each build's tables at its own
     address."""
 
-    B = boards.get("mduv380")
+    B = boards.BOARDS.get("mduv380")
     V1926 = "75e4d470b451cb5d191a647c0836c71801433b826cc4a7fe2c48d750036bd98e"
     V21960 = "447ed4e09482c45661cd6e4c83d1e9f777463993ab7dd48b0e0597bb14f519ee"	# RT3S, the code before the tables
 
@@ -1720,87 +1718,71 @@ class MdUv380(unittest.TestCase):
 
 
 class CodecDecision(unittest.TestCase):
-    man = {"codec": {"profile": "dm1701-v0206-csv-s11"}}
-    NEW, OLD = "dm1701-v0206-csv-s11", "dm1701-v0206-csv"	# the codec where this layout keeps it, where older RadioFoundry did
+    """DM32 generic codec decisions, separate from the serial stub route."""
+
+    def setUp(self):
+        self.b = boards.get("dm32")
+        self.man = {"codec": {"profile": "dm32-049"}}
 
     def d(self, **kw):
-        args = dict(requested="auto", have_stock=False, probe=None, stock_installed=None, ask=None, runs_stock=False)
+        args = dict(requested="auto", have_stock=False,
+                    probe=None, stock_installed=None, ask=None,
+                    have_saved=False, runs_stock=False)
         args.update(kw)
-        return cli.decide_codec(DM1701, self.man, args["requested"], args["have_stock"], args["probe"],
-                                args["stock_installed"], args["ask"], runs_stock=args["runs_stock"])
+        return cli.decide_codec(self.b, self.man, **args)
 
-    def probe(self, codec, board="DM-1701"):
-        return {"board": board, "codec": codec, "git": "x"}
+    def test_factory_route_requires_merge(self):
+        self.assertFalse(self.b.keep_codec_supported)
+        self.assertEqual(self.d(have_stock=True).mode, plan.MERGE)
 
-    def test_probe_with_codec_keeps_even_with_stock(self):
-        self.assertEqual(self.d(probe=self.probe(self.NEW)).mode, plan.KEEP)
-        self.assertEqual(self.d(probe=self.probe(self.NEW), have_stock=True).mode, plan.KEEP)
-
-    def test_probe_without_codec(self):
-        self.assertEqual(self.d(probe=self.probe("absent"), have_stock=True).mode, plan.MERGE)
+    def test_missing_codec_source_refused(self):
         with self.assertRaises(cli.UsageError):
-            self.d(probe=self.probe("absent"))
-        d = self.d(probe=self.probe("absent"), requested="keep")
-        self.assertEqual(d.mode, plan.KEEP)
-        self.assertFalse(d.expect_codec)
-        with self.assertRaises(cli.UsageError):
-            self.d(probe=self.probe(None))				# older firmware: unknown, no stock
+            self.d()
 
-    def test_codec_in_the_old_place_is_written_again(self):
-        """RadioFoundry from before the codec moved runs its codec from sectors 7 and 8, which this application overwrites"""
-        self.assertEqual(self.d(probe=self.probe(self.OLD), have_stock=True).mode, plan.MERGE)
-        with self.assertRaises(cli.UsageError):
-            self.d(probe=self.probe(self.OLD))
+    def test_saved_codec_selected(self):
+        d = self.d(have_saved=True)
+        self.assertEqual(d.mode, plan.MERGE)
+        self.assertEqual(d.source, "saved")
 
-    def test_probe_other_board_refused(self):
-        with self.assertRaises(cli.UsageError):
-            self.d(probe=self.probe(self.NEW, board="DM-32UV"))
+    def test_saved_codec_preferred(self):
+        d = self.d(have_saved=True, have_stock=True)
+        self.assertEqual(d.mode, plan.MERGE)
+        self.assertEqual(d.source, "saved")
 
-    def test_stock_installed(self):
-        """No stock firmware holds the codec where RadioFoundry keeps it: the stock file is always needed"""
-        self.assertEqual(DM1701.codec.installed, [])
-        for v in ("V02.06 CSV", "v02.06-csv", "V02.03 CSV"):
+    def test_explicit_merge_with_stock(self):
+        self.assertEqual(self.d(requested="merge",
+                               have_stock=True).mode, plan.MERGE)
+
+    def test_explicit_merge_without_stock_refused(self):
+        for saved in (False, True):
             with self.assertRaises(cli.UsageError):
-                self.d(stock_installed=v)
-            self.assertEqual(self.d(stock_installed=v, have_stock=True).mode, plan.MERGE)
+                self.d(requested="merge", have_saved=saved)
 
-    def test_keep_on_stock_expects_no_codec(self):
-        """Keeping the codec of a radio on stock firmware keeps none here: the result must not be reported as a failure"""
-        for kw in (dict(runs_stock=True), dict(stock_installed="V02.06 CSV"), dict(runs_stock=True, have_stock=True)):
-            d = self.d(requested="keep", **kw)
-            self.assertEqual(d.mode, plan.KEEP, kw)
-            self.assertFalse(d.expect_codec, kw)
-            self.assertIn("DMR voice", d.risk)
-        self.assertTrue(self.d(requested="keep").expect_codec)		# not known to run stock: unverified
-        self.assertEqual(self.d(runs_stock=True, have_stock=True).mode, plan.MERGE)
+    def test_generic_keep_without_source_refused(self):
+        with self.assertRaises(cli.UsageError):
+            self.d(requested="keep")
+
+    def test_generic_keep_with_stock_merges(self):
+        self.assertEqual(self.d(requested="keep",
+                               have_stock=True).mode, plan.MERGE)
+
+    def test_probe_alone_does_not_enable_generic_keep(self):
+        for codec in ("dm32-048", "dm32-049", "absent", None):
+            with self.subTest(codec=codec):
+                with self.assertRaises(cli.UsageError):
+                    self.d(probe={"board": "DM-32UV",
+                                  "codec": codec, "git": "test"})
+
+    def test_stock_without_codec_source_refused(self):
         with self.assertRaises(cli.UsageError):
             self.d(runs_stock=True)
 
-    def test_unknown(self):
-        with self.assertRaises(cli.UsageError):
-            self.d()
-        self.assertEqual(self.d(have_stock=True).mode, plan.MERGE)
-        self.assertEqual(self.d(requested="keep").mode, plan.KEEP)
+    def test_confirmation_cannot_bypass_codec_requirement(self):
         asked = []
         with self.assertRaises(cli.UsageError):
-            self.d(ask=lambda q: asked.append(q) or True)		# nothing a user could say makes it safe
+            self.d(ask=lambda q: asked.append(q) or True)
         self.assertEqual(asked, [])
 
-    def test_merge_requested(self):
-        self.assertEqual(self.d(requested="merge", have_stock=True, probe=self.probe(self.NEW)).mode,
-                         plan.MERGE)
-        with self.assertRaises(cli.UsageError):
-            self.d(requested="merge")
-
-    def test_dm32_always_merges(self):
-        man = {"codec": {"profile": "dm32-049"}}
-        self.assertEqual(cli.decide_codec(boards.get("dm32"), man, "auto", True, None, None, None).mode, plan.MERGE)
-        with self.assertRaises(cli.UsageError):
-            cli.decide_codec(boards.get("dm32"), man, "auto", False, None, None, None)
-
-    def test_dm1801pro_always_merges(self):
-        man = {"codec": {"profile": "dm1801pro-049"}}
-        self.assertEqual(cli.decide_codec(boards.get("dm1801pro"), man, "auto", True, None, None, None).mode, plan.MERGE)
 
 
 class StateFile(unittest.TestCase):
@@ -1814,6 +1796,7 @@ class StateFile(unittest.TestCase):
             self.assertIsNone(state.recent_probe(d, now=1001.0))
 
 
+@unittest.skipUnless("dm1701" in boards.BOARDS, "Requires unsupported board: dm1701")
 class FakeBootloaderEndToEnd(unittest.TestCase):
     def flash_with(self, mode, initial_codec=True):
         rng = random.Random(11)
@@ -1960,6 +1943,7 @@ class FakeBootloaderEndToEnd(unittest.TestCase):
             self.assertIn("no manifest", err)
 
 
+@unittest.skipUnless("dm1701" in boards.BOARDS, "Requires unsupported board: dm1701")
 class BootKeyFromRadio(unittest.TestCase):
     """The key read from the bootloader over READ_MEM, found only by its hash."""
 
@@ -2000,6 +1984,7 @@ class BootKeyFromRadio(unittest.TestCase):
         self.assertIsNone(bootkey.read_key(self.Radio(bytes(self.boot)), boards.get("dm32")))
 
 
+@unittest.skipUnless("md380" in boards.BOARDS, "Requires unsupported board: md380")
 class CodecFromRadio(unittest.TestCase):
     """The codec read back over READ_MEM (the MD-380's stock windows), checked window by window, saved and loaded again;
     and the decision that uses it."""
@@ -2089,6 +2074,9 @@ class CodecFromRadio(unittest.TestCase):
             cli.decide_codec(self.board, man, "auto", False, None, None, None)
 
 
+@unittest.skipUnless(
+    all(b in boards.BOARDS for b in ("md380", "md9600")),
+    "Requires legacy STM32 codec migration boards")
 class CodecRelayout(unittest.TestCase):
     """A radio whose codec is where an earlier release put it (stockfw "former": the MD-380's in sectors 8-11, the
     MD-9600's tables in sector 9), in flash this release's application uses: read back and checked before any erase,
@@ -2407,6 +2395,7 @@ class CodecRelayout(unittest.TestCase):
                     self.assertEqual(dev.read(0x08000000, 0xC000), boot)
 
 
+@unittest.skipUnless("dm1701" in boards.BOARDS, "Requires unsupported board: dm1701")
 class CodecCopyEverywhere(unittest.TestCase):
     """On a radio that keeps its codec (the DM-1701), a copy is read once, from where the merge placed it or where stock
     keeps it, and written instead of asking for the stock file whenever the codec can't be kept or checked."""
@@ -2488,66 +2477,77 @@ class FlashLog(unittest.TestCase):
 
     def test_start_and_finish(self):
         man = {"version": "v0.1.0", "variant": "full", "features": "FM,DMR"}
-        started = cli.flash_started(self.args(), DM1701, man)
+        started = cli.flash_started(self.args(), boards.get("dm32"), man)
         cli.flash_finished(started, dfumod.DfuError("no answer from /Users/someone/rfoundry/x.bin"))
         (m1, u1, b1), (m2, u2, b2) = self.sent
         self.assertEqual((m1, b1["task"], b1["source"], b1["radio"], b1["firmware"], b1["variant"], b1["features"]),
-                         ("POST", "install", "own", "dm1701", "v0.1.0", "full", "FM,DMR"))
+                         ("POST", "install", "own", "dm32", "v0.1.0", "full", "FM,DMR"))
         self.assertEqual((m2, u2), ("PATCH", u1 + "/" + b1["id"]))
         self.assertEqual(b2["result"], "fail")
         self.assertNotIn("someone", b2["reason"])
 
     def test_opt_out(self):
-        self.assertIsNone(cli.flash_started(self.args(off=True), DM1701, {}))
+        self.assertIsNone(cli.flash_started(self.args(off=True), boards.get("dm32"), {}))
         os.environ["REPORTING"] = "0"
         self.addCleanup(os.environ.pop, "REPORTING", None)
-        self.assertIsNone(cli.flash_started(self.args(), DM1701, {}))
+        self.assertIsNone(cli.flash_started(self.args(), boards.get("dm32"), {}))
         cli.flash_finished(None)
         self.assertEqual(self.sent, [])
 
 
 class AfterFlash(unittest.TestCase):
-    """What rfoundry says about the radio after a flash and in probe, with more than one radio on USB"""
+    """DX25 post-flash verification and wrong-radio protection."""
 
     def run_verify(self, answer):
         out = io.StringIO()
         args = mock.Mock(port=None)
         d = cli.Decision(plan.MERGE, "test")
-        with mock.patch.object(debuglink, "find_ports", return_value=["/dev/x"]), \
+        with mock.patch.object(debuglink, "find_ports", return_value=["COM4"]), \
                 mock.patch.object(debuglink, "probe", return_value=answer), \
-                mock.patch.object(cli, "hwopt_prompt") as hw, mock.patch.object(state, "remember_probe") as rem, \
+                mock.patch.object(cli, "hwopt_prompt") as hw, \
+                mock.patch.object(state, "remember_probe") as rem, \
                 mock.patch.object(cli.time, "sleep"), contextlib.redirect_stdout(out):
-            rc = cli.verify_after(args, boards.get("md380"), {}, d)
+            rc = cli.verify_after(args, boards.get("dm32"), {}, d)
         return rc, out.getvalue(), hw, rem
 
     def test_another_radio_answering_is_not_checked(self):
-        """An MD-9600 on the same computer answered after an MD-380 was flashed through its bootloader: rfoundry
-        reported the MD-9600's codec as the MD-380's, failed, and remembered and prompted on the wrong radio"""
-        rc, out, hw, rem = self.run_verify({"board": "MD-9600", "port": "/dev/ttyACM1", "git": "abc", "codec": "md9600-s11"})
+        rc, out, hw, rem = self.run_verify({
+            "board": "MD-9600", "port": "COM8",
+            "git": "abc", "codec": "md9600-s11"})
         self.assertEqual(rc, 0)
         self.assertIn("not checked", out)
         self.assertNotIn("no usable codec", out)
         hw.assert_not_called()
         rem.assert_not_called()
 
-    def test_the_flashed_radio_is_checked(self):
-        b = boards.get("md380")
-        rc, out, hw, rem = self.run_verify({"board": "MD-380", "port": "/dev/ttyACM0", "git": "abc", "codec": b.codec.id})
+    def test_dm32_codec_048_is_checked(self):
+        rc, out, hw, rem = self.run_verify({
+            "board": "DM-32", "port": "COM4",
+            "git": "abc", "codec": "dm32-048"})
         self.assertEqual(rc, 0)
         self.assertIn("DMR voice is ready", out)
         hw.assert_called_once()
         rem.assert_called_once()
 
-    def test_probe_of_a_former_layout_says_it_moves(self):
-        b = boards.get("md380")
-        self.assertTrue(b.codec_former)
-        out = io.StringIO()
-        p = {"board": "MD-380", "port": "/dev/ttyACM0", "git": "abc", "codec": b.codec_former[0]}
-        with mock.patch.object(debuglink, "probe", return_value=p), mock.patch.object(state, "remember_probe"), \
-                contextlib.redirect_stdout(out):
-            cli.cmd_probe(mock.Mock(port=None))
-        self.assertIn("moves it", out.getvalue())
-        self.assertNotIn("no codec to keep", out.getvalue())
+    def test_dm32_codec_049_is_checked(self):
+        rc, out, hw, rem = self.run_verify({
+            "board": "DM-32", "port": "COM4",
+            "git": "abc", "codec": "dm32-049"})
+        self.assertEqual(rc, 0)
+        self.assertIn("DMR voice is ready", out)
+        hw.assert_called_once()
+        rem.assert_called_once()
+
+    def test_missing_codec_is_detected(self):
+        rc, out, hw, rem = self.run_verify({
+            "board": "DM-32", "port": "COM4",
+            "git": "abc", "codec": "absent"})
+        self.assertEqual(rc, 1)
+        self.assertNotIn("DMR voice is ready", out)
+
+    def test_dm32_has_no_former_codec_layout(self):
+        b = boards.get("dm32")
+        self.assertFalse(b.codec_former)
 
 
 if __name__ == "__main__":

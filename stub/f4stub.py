@@ -1299,7 +1299,26 @@ class FakeF4:
             self.frame(BADOP)
 
 
+def test_profiles():
+    """Historical F4 profiles for simulation tests only."""
+    import json
+    with open(os.path.join(os.path.dirname(__file__), "f4_test_profiles.json"),
+              encoding="utf-8") as f:
+        profiles = json.load(f)
+    for profile in profiles.values():
+        profile["names"] = tuple(profile["names"])
+        profile["owned"] = [tuple(span) for span in profile["owned"]]
+        profile["codec"] = tuple(profile["codec"])
+    return profiles
+
+
 def self_test():
+    from unittest.mock import patch
+    with patch.dict(BOARDS, test_profiles(), clear=True):
+        return _self_test()
+
+
+def _self_test():
     fails = []
 
     def check(c, what):

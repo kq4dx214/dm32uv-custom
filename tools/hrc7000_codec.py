@@ -526,8 +526,8 @@ def self_test():
     expect_error(lambda: extract(stock[:-1] + b"\1", profiles), "other file: unsupported sha256")
     expect_error(lambda: extract(stock, profiles, board="other"), "another radio's stock file")
 
-    # A program flash dump (DM-1801 Pro): known by its windows, whatever else the dump holds
-    pm = PROFILES["8f7641b69a5cdfc946507ec48ddb67febe91d964520d5522bebd707f363f1a42"]
+    # A program flash dump (DM32 050): known by its windows, whatever else the dump holds
+    pm = PROFILES["8d7f57eb84147dc6fc85d7ca4dd80fe6f2256cfb2cfe5b822bae07088a642db7"]
     dump = bytearray(os.urandom(pm["size"]))
     pcode = bytearray(os.urandom(pm["code"][1]))
     struct.pack_into("<2I", pcode, 0, *CODEC_SIG)
@@ -537,31 +537,31 @@ def self_test():
     dump[to:to + len(ptab)] = ptab
     pprof = dict(pm, code_sha256=sha256(bytes(pcode)), tables_sha256=sha256(ptab), tables_head_crc=zlib.crc32(ptab[:64]))
     pprofiles = {sha256(bytes(pcode)): pprof}
-    q, qc, qt = extract(bytes(dump), pprofiles, board="dm1801pro")
+    q, qc, qt = extract(bytes(dump), pprofiles, board="dm32")
     check(qc == bytes(pcode) and qt == ptab, "program flash dump: windows carved at their addresses")
     dump2 = bytearray(dump)
     dump2[0x100] ^= 0xFF    # the radio's own data elsewhere in the dump doesn't matter
-    check(identify(bytes(dump2), pprofiles, board="dm1801pro")["code"][0] == pm["code"][0], "program flash dump: other bytes ignored")
+    check(identify(bytes(dump2), pprofiles, board="dm32")["code"][0] == pm["code"][0], "program flash dump: other bytes ignored")
     moved = bytearray(os.urandom(pm["size"]))    # another stock version: the same codec at other addresses
     moved[0xC1234 & ~3:(0xC1234 & ~3) + len(pcode)] = pcode
     moved[0x70010:0x70010 + len(ptab)] = ptab
-    found = locate(bytes(moved), pprofiles, board="dm1801pro")
+    found = locate(bytes(moved), pprofiles, board="dm32")
     check(found and found["code"][0] == PROGMEM_BASE + (0xC1234 & ~3) and found["tables"][0] == PROGMEM_BASE + 0x70010,
           "program flash dump: the codec found wherever the stock version put it")
-    check(locate(bytes(moved[:-1]), pprofiles, board="dm1801pro") is None, "locate wants a whole program flash")
+    check(locate(bytes(moved[:-1]), pprofiles, board="dm32") is None, "locate wants a whole program flash")
     pmaps = synthetic_map(found, bytes(pcode))
-    slot = merge(b"\x22" * 64, found, *carve(bytes(moved), found), pmaps)[BOARDS["dm1801pro"]["slot"][0] - APP_BASE:]
+    slot = merge(b"\x22" * 64, found, *carve(bytes(moved), found), pmaps)[BOARDS["dm32"]["slot"][0] - APP_BASE:]
     ps = parse_slot(slot)
-    check(ps and ps["code_sha256"] == pprof["code_sha256"] and ps["tag"] == 49, "parse_slot reads a slot back")
+    check(ps and ps["code_sha256"] == pprof["code_sha256"] and ps["tag"] == 50, "parse_slot reads a slot back")
     broken = bytearray(slot)
     broken[HEADER_LEN + 500] ^= 1
     check(parse_slot(bytes(broken)) is None and parse_slot(b"\xff" * 4096) is None, "parse_slot refuses a damaged or empty slot")
-    qs = merge(b"\x22" * 64, q, qc, qt, pmaps)[BOARDS["dm1801pro"]["slot"][0] - APP_BASE:]
+    qs = merge(b"\x22" * 64, q, qc, qt, pmaps)[BOARDS["dm32"]["slot"][0] - APP_BASE:]
     g = struct.unpack_from("<8I7I2I", qs, 0)
-    check(g[4] == 0x16CDC and g[7] == 0x18000EF0 and g[14] == 0x1BF8, "program flash dump: slot header")
+    check(g[4] == 0x16CDC and g[7] == pm["tables"][2] and g[14] == 0x1BF8, "program flash dump: slot header")
     dump2[co + 100] ^= 1
-    expect_error(lambda: extract(bytes(dump2), pprofiles, board="dm1801pro"), "program flash dump: changed code")
-    expect_error(lambda: extract(bytes(dump), pprofiles, board="dm32"), "program flash dump: other radio")
+    expect_error(lambda: extract(bytes(dump2), pprofiles, board="dm32"), "program flash dump: changed code")
+    expect_error(lambda: extract(bytes(dump), pprofiles, board="other"), "program flash dump: other radio")
     bad = bytearray(stock)
     bad[file_offset(caddr)] ^= 1
     bad = bytes(bad)
@@ -569,89 +569,76 @@ def self_test():
     expect_error(lambda: merge(b"\0" * (slot_base - APP_BASE + 1), p, c, t, maps), "image too big")
     expect_error(lambda: check_output_path(os.path.join(repo_root(), "codec.bin")), "output outside build/")
 
-    # The DB25-D: a plain image (no header, no magic), the first stage inside the merged image's low part
-    d25 = PROFILES["341536cbac0c1b2471f8198ebc456946e5fe026d96d153df14d6aa5566304f8b"]
-    plain = bytearray(d25["size"])
-    caddr, clen, crun = d25["code"]
-    taddr, tlen, trun = d25["tables"]
-    code25 = bytearray(os.urandom(clen))
-    struct.pack_into("<2I", code25, 0, *CODEC_SIG)
-    tables25 = os.urandom(tlen)
-    plain[file_offset(caddr, 0):file_offset(caddr, 0) + clen] = code25
-    plain[file_offset(taddr, 0):file_offset(taddr, 0) + tlen] = tables25
-    plain = bytes(plain)
-    p25, c25, t25 = extract(plain, {sha256(plain): dict(d25)}, board="db25d")
-    check(c25 == bytes(code25) and t25 == tables25, "DB25-D windows carved from a plain image")
-    out25 = merge(b"\x22" * 5000, p25, c25, t25, synthetic_map(p25, c25))
-    slot25 = out25[BOARDS["db25d"]["slot"][0] - APP_BASE:]
-    f25 = struct.unpack_from("<8I7I2I", slot25, 0)
-    check(f25[4] == 0x1CEB0 and f25[7] == 0x180014AC and f25[3] == 0x12B20 and f25[6] == 0x2D50, "DB25-D windows")
-    check(f25[8:15] == (0, 0x260, 0xB4, 0x84, 0x314, 0x2E4, 0x1DCC) and f25[15] == 2501, "DB25-D entry points and tag")
-    check(len(slot25) <= BOARDS["db25d"]["slot"][1] - BOARDS["db25d"]["slot"][0], "DB25-D slot fits")
-    for key, prof in PROFILES.items():
-        lay = BOARDS[prof["board"]]
+    # DX25: exercise every supported DM32 vendor stock profile.
+    dm32_profiles = [
+        prof for prof in PROFILES.values()
+        if prof["board"] == "dm32"
+    ]
+    check({32, 37, 39, 40, 46, 47, 48, 49, 50}.issubset(
+        {prof["tag"] for prof in dm32_profiles}),
+        "all supported DM32 codec versions retained")
+
+    real_maps = codecmap.load_maps()
+    lay = BOARDS["dm32"]
+
+    for prof in dm32_profiles:
         c0, cl, cr = prof["code"]
         t0, tl, tr = prof["tables"]
-        check(cl <= lay["run"][1] - lay["run"][0], "%s: code fits the codec window" % prof["name"])
-        check(lay["tables"][0] <= tr and tr + tl <= lay["tables"][1], "%s: tables inside the table window" % prof["name"])
-        if "code_sha256" in prof:	# a build found by its code window needs its map, and the map must agree with the profile
-            found = codecmap.by_code_sha(codecmap.load_maps(), prof["code_sha256"])
-            check(found and found[0]["code"]["run"] == cr and found[0]["code"]["len"] == cl
-                  and found[0]["table_windows"][0]["run"] == tr, "%s: codec map agrees with the profile" % prof["name"])
-    expect_error(lambda: extract(plain, {sha256(plain): dict(d25)}, board="dm32"), "DB25-D file refused for the DM-32")
+        name = prof["name"]
 
-    # The DB25-D's 020: no vendor file, found in a program flash read by its windows; another run address and entries
-    p20 = next(p for p in PROFILES.values() if p["board"] == "db25d" and p["tag"] == 20)
-    (c0, cl, cr), (t0, tl, tr) = p20["code"], p20["tables"]
-    code20 = bytearray(os.urandom(cl))
-    struct.pack_into("<2I", code20, 0, *CODEC_SIG)
-    struct.pack_into("<I", code20, 0x1BC0, cr + 0x2B14)		# a word that holds an address in the code
-    code20 = bytes(code20)
-    dump = bytearray(b"\xFF" * PROGMEM_SIZE)
-    dump[c0 - PROGMEM_BASE:c0 - PROGMEM_BASE + cl] = code20
-    dump[t0 - PROGMEM_BASE:t0 - PROGMEM_BASE + tl] = tables25
-    syn20 = {sha256(code20): dict(p20, code_sha256=sha256(code20), tables_sha256=sha256(tables25),
-                                  tables_head_crc=zlib.crc32(tables25[:64]))}
-    q20, k20, u20 = extract(bytes(dump), syn20, board="db25d")
-    check(q20["tag"] == 20 and k20 == code20 and u20 == tables25, "DB25-D 020 found in a program flash read")
-    s20 = slot_bytes(q20, k20, u20, synthetic_map(q20, k20, ((0x1BC0, cr + 0x2B14),)))
-    ps20 = parse_slot(s20)
-    check(ps20 and ps20["version"] == SLOT_VERSION and ps20["run"] == 0x180B8 and ps20["relocations"] == [0x1BC0],
-          "DB25-D 020: a slot from its stock address")
-    f20 = struct.unpack_from("<8I7I2I", s20, 0)
-    check(f20[8:15] == (0, 0x294, 0xE8, 0xA4, 0x400, 0x32C, 0x1CE4) and f20[7] == 0x18001610, "DB25-D 020 entries and tables")
-    check((BOARDS["db25d"]["run"][0] - 0x180B8) % 4 == 0 and (BOARDS["db25d"]["run"][0] - 0x1CEB0) % 4 == 0,
-          "DB25-D window keeps both builds' word alignment")
+        check(cl <= lay["run"][1] - lay["run"][0],
+              name + ": code fits")
+        check(lay["tables"][0] <= tr and tr + tl <= lay["tables"][1],
+              name + ": tables fit")
+        check((lay["run"][0] - cr) % 4 == 0,
+              name + ": word alignment")
 
-    # The RT10: a program flash read only, the board's whole 2 MB (the codec in its first 1 MB)
-    pr = next(p for p in PROFILES.values() if p["board"] == "rt10")
-    (c0, cl, cr), (t0, tl, tr) = pr["code"], pr["tables"]
-    code10 = bytearray(os.urandom(cl))
-    struct.pack_into("<2I", code10, 0, *CODEC_SIG)
-    struct.pack_into("<I", code10, 0x32CC, cr + 0xE9CC)		# a word that holds an address in the code
-    code10 = bytes(code10)
-    dump = bytearray(b"\xFF" * BOARDS["rt10"]["progmem_size"])
-    dump[c0 - PROGMEM_BASE:c0 - PROGMEM_BASE + cl] = code10
-    dump[t0 - PROGMEM_BASE:t0 - PROGMEM_BASE + tl] = tables25
-    syn10 = {sha256(code10): dict(pr, code_sha256=sha256(code10), tables_sha256=sha256(tables25),
-                                  tables_head_crc=zlib.crc32(tables25[:64]))}
-    q10, k10, u10 = extract(bytes(dump), syn10, board="rt10")
-    check(q10["tag"] == 112 and k10 == code10 and u10 == tables25, "RT10 codec found in a 2 MB program flash read")
-    check(identify(bytes(dump[:PROGMEM_SIZE]), syn10, board="rt10") is not None, "RT10: its first 1 MB alone will do")
-    out10 = merge(b"\x33" * 4096, q10, k10, u10, synthetic_map(q10, k10, ((0x32CC, cr + 0xE9CC),)))
-    ps10 = parse_slot(out10[BOARDS["rt10"]["slot"][0] - APP_BASE:])
-    check(ps10 and ps10["run"] == 0x16DD8 and ps10["tables_ram"] == 0x1800420C and ps10["tag"] == 112
-          and ps10["relocations"] == [0x32CC], "RT10: slot header from its stock addresses")
-    f10 = struct.unpack_from("<8I7I2I", out10, BOARDS["rt10"]["slot"][0] - APP_BASE)
-    check(f10[8:15] == (0, 0x294, 0xE8, 0xA4, 0x400, 0x32C, 0x1CD0), "RT10 entry points")
-    check((BOARDS["rt10"]["run"][0] - cr) % 4 == 0, "RT10 window keeps the code's word alignment")
+        if "code_sha256" in prof:
+            matched = codecmap.by_code_sha(real_maps, prof["code_sha256"])
+            check(matched and matched[0]["code"]["run"] == cr
+                  and matched[0]["code"]["len"] == cl
+                  and matched[0]["table_windows"][0]["run"] == tr,
+                  name + ": codec map agrees with profile")
+
+        if prof.get("kind") == "progmem":
+            continue
+
+        sample = bytearray(prof["size"])
+        sample[:len(MAGIC)] = MAGIC
+        sample[0xFD:0x100] = b"END"
+
+        sc = bytearray(os.urandom(cl))
+        struct.pack_into("<2I", sc, 0, *CODEC_SIG)
+        st = os.urandom(tl)
+
+        sample[file_offset(c0):file_offset(c0) + cl] = sc
+        sample[file_offset(t0):file_offset(t0) + tl] = st
+        sample = bytes(sample)
+
+        sp, ec, et = extract(
+            sample, {sha256(sample): dict(prof)}, board="dm32")
+        check(ec == bytes(sc) and et == st,
+              name + ": stock extraction")
+
+        merged = merge(image, sp, ec, et, synthetic_map(sp, ec))
+        parsed = parse_slot(merged[slot_base - APP_BASE:])
+        check(parsed and parsed["tag"] == prof["tag"]
+              and parsed["code_sha256"] == sha256(ec)
+              and parsed["tables_sha256"] == sha256(et),
+              name + ": merged codec validation")
+
+    foreign = dict(real, board="db25d")
+    expect_error(
+        lambda: extract(stock, {sha256(stock): foreign}, board="dm32"),
+        "foreign radio firmware refused for DM32")
+
 
     # A build with a codec map runs at the window's start with its listed words moved
     slot2, windows, moved_crc, _ = test_slot()
     ps2 = parse_slot(slot2)
     check(ps2 and ps2["version"] == SLOT_VERSION and ps2["relocations"] == [0x40, 0x84, 0x1000], "version 2 slot read back")
     f2 = struct.unpack_from("<8I7I4I", slot2, 0)
-    check(f2[4] == 0x1CEB0, "version 2 keeps the stock run address in the header")
+    check(f2[4] == 0x16CDC, "version 2 keeps the stock run address in the header")
     broken2 = bytearray(slot2)
     broken2[f2[17]] ^= 4
     check(parse_slot(bytes(broken2)) is None, "the relocation list is covered by the CRC")
@@ -663,12 +650,12 @@ def self_test():
 
 
 def test_slot():
-    """A version 2 slot for a synthetic DB25-D codec (random bytes, the signature, three planted address words) and
+    """A version 2 slot for a synthetic DM32 codec (random bytes, the signature, three planted address words) and
     a synthetic map, the window it was made for, the CRC-32 of the code once moved there, and the map. tests/host
     hrc7000CodecSlotTest reads it (--test-slot) to check that the firmware's slot code agrees with this writer."""
     import random
     rng = random.Random(25)
-    prof = dict(PROFILES["341536cbac0c1b2471f8198ebc456946e5fe026d96d153df14d6aa5566304f8b"])
+    prof = dict(PROFILES["03107b6f600e7fa95105af8324cff349c0f17fe30db249c14d11e79baa8da97a"])
     clen, run = prof["code"][1], prof["code"][2]
     code = bytearray(rng.randrange(256) for _ in range(clen))
     struct.pack_into("<2I", code, 0, *CODEC_SIG)
@@ -677,12 +664,12 @@ def test_slot():
         struct.pack_into("<I", code, off, v)
     code = bytes(code)
     tables = bytes(rng.randrange(256) for _ in range(prof["tables"][1]))
-    m = codecmap.normalize({"format": codecmap.FORMAT, "profile": "test-db25d", "board": "db25d", "isa": "csky",
+    m = codecmap.normalize({"format": codecmap.FORMAT, "profile": "test-dm32", "board": "dm32", "isa": "csky",
                             "code": {"flash": prof["code"][0], "len": clen, "run": run, "sha256": sha256(code)},
                             "entries": dict(prof["entries"]),
                             "self_refs": [{"off": o, "value": v} for o, v in refs]})
-    lay = BOARDS["db25d"]
-    slot = slot_bytes(prof, code, tables, {"test-db25d": m})
+    lay = BOARDS["dm32"]
+    slot = slot_bytes(prof, code, tables, {"test-dm32": m})
     windows = struct.pack("<4I", lay["run"][0], lay["run"][1], *lay["tables"])
     return slot, windows, zlib.crc32(codecmap.move_code(code, m, lay["run"][0])) & 0xFFFFFFFF, m
 
