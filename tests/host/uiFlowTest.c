@@ -1842,24 +1842,28 @@ static void about_checks(void)
 				dmr, checking);
 			fails++;
 		}
-		// In every language built, the whole text fits its buffer: scrolling a line at a time passes where the
-		// contributors are listed and ends on the last line (the codec's)
+		// Verify DX25 branding, project credits, upstream attribution
+		// and the final codec line in every built language.
 		for (uint8_t l = 0; l < lang_count(); l++) {
 			if (!lang_built(l))
 				continue;
-			bool where = false, last = false;
+			bool brand = false, team = false, call = false;
+			bool upstream = false, last = false;
 			sim_reset(&sim_geoms[g], SIM_MAP_K);
 			lang_set(l);
 			if (sim_run("ok 7 up ok ok wait:200", err, sizeof err)) {
-				for (int i = 0; i < 40 && !last; i++) {
-					where = where || sim_run("expect:shows=github.com/radiofoundry", err, sizeof err);
+				for (int i = 0; i < 60 && !last; i++) {
+					brand = brand || sim_run("expect:shows=DX25", err, sizeof err);
+					team = team || sim_run("expect:shows=Project_Team", err, sizeof err);
+					call = call || sim_run("expect:shows=KQ4DX", err, sizeof err);
+					upstream = upstream || sim_run("expect:shows=RadioFoundry", err, sizeof err);
 					last = sim_run("expect:shows=DVSI", err, sizeof err);
 					sim_run("down", err, sizeof err);
 				}
 			}
-			if (!where || !last) {
-				printf("FAIL about [%s %s]: %s not shown\n", gn, lang_code(l), !where ? "the contributors line" :
-					"the last line");
+			if (!brand || !team || !call || !upstream || !last) {
+				printf("FAIL about [%s %s]: DX25 %d, team %d, callsign %d, upstream %d, codec %d\n",
+					gn, lang_code(l), brand, team, call, upstream, last);
 				fails++;
 			}
 		}

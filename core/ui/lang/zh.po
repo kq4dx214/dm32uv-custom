@@ -3230,21 +3230,6 @@ msgid "License: "
 msgstr "许可： "
 
 #: core/ui/ui_menus.c
-msgctxt "ABOUT_BODY_MAINTAINERS"
-msgid "Maintainers:"
-msgstr "维护者:"
-
-#: core/ui/ui_menus.c
-msgctxt "ABOUT_BODY_MAINTAINER"
-msgid "Maintainer:"
-msgstr "维护者:"
-
-#: core/ui/ui_menus.c
-msgctxt "ABOUT_BODY_CONTRIBUTORS"
-msgid "Contributors:"
-msgstr "贡献者:"
-
-#: core/ui/ui_menus.c
 msgctxt "ABOUT_BODY_FONT_SPLEEN"
 msgid "Spleen font: BSD-2-Clause"
 msgstr "Spleen 字体：BSD-2-Clause"

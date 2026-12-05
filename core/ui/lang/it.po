@@ -3228,21 +3228,6 @@ msgid "License: "
 msgstr "Licenza: "
 
 #: core/ui/ui_menus.c
-msgctxt "ABOUT_BODY_MAINTAINERS"
-msgid "Maintainers:"
-msgstr "Manutentori:"
-
-#: core/ui/ui_menus.c
-msgctxt "ABOUT_BODY_MAINTAINER"
-msgid "Maintainer:"
-msgstr "Manutentore:"
-
-#: core/ui/ui_menus.c
-msgctxt "ABOUT_BODY_CONTRIBUTORS"
-msgid "Contributors:"
-msgstr "Contributori:"
-
-#: core/ui/ui_menus.c
 msgctxt "ABOUT_BODY_FONT_SPLEEN"
 msgid "Spleen font: BSD-2-Clause"
 msgstr "Font Spleen: BSD-2-Clause"
