@@ -315,6 +315,13 @@ switch = "APRS_RX"
 hardware = "FM receive audio sampled by the processor (the AFSK input path)"
 spec = "docs/spec/aprs.md"
 
+[feature.tone_out]
+switch = "TONE_OUT"
+hardware = "FM receive audio sampled by the processor"
+spec = "docs/spec/toneout-codeplug.md"
+source = ["core/toneout", "core/radio/radio_sm.c", "platform/hrc7000/fm_rx_audio.c", "platform/hrc7000/hrc_afsk.c", "core/ui/ui_menus.c"]
+manual = ["Verify programmed sequential tones alert and unmute the receiver, then automatically rearm after carrier inactivity."]
+
 [feature.aprs_mute]
 requires = "APRS_RX"
 spec = "docs/spec/aprs.md"

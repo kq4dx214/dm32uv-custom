@@ -148,6 +148,14 @@ static const flow_t flows[] = {
 #endif
 	{ "P25 channel: bandwidth is FM only", "dlmode:p25", "quick 8", "mode=p25 toast=FM_only:_this_is_a_P25_channel",
 	  2, false },
+#if CONFIG_TONE_OUT
+#define CE_PAGING_STEP " ok"
+#define CE_PAGING_PRESS 1
+#else
+#define CE_PAGING_STEP ""
+#define CE_PAGING_PRESS 0
+#endif
+
 #if CONFIG_P25
 	// P25 on Home: what PTT calls on the talk line, the NAC in the chips, the caller while a call comes in
 	{ "P25 home: talk group and NAC", "dlmode:p25", "", "screen=home shows=TG_1 shows=NAC_293", 0, false },
@@ -215,13 +223,6 @@ static const flow_t flows[] = {
 	  "writes=1 toast=Saved_as_channel_41", 1, true },
 	{ "P25 new from current, saved", "dlmode:p25", "ok 5 up up up ok long:ok", "writes=1 toast=Saved_as_channel_41",
 	  7, true },
-#if CONFIG_TONE_OUT
-#define CE_PAGING_STEP " ok"
-#define CE_PAGING_PRESS 1
-#else
-#define CE_PAGING_STEP ""
-#define CE_PAGING_PRESS 0
-#endif
 
 	// Mode on a P25 channel makes it a plain FM one
 	{ "P25 channel's mode to FM", "dlmode:p25 ok 5 up up up ok down down" CE_PAGING_STEP, "ok", "shows=FM hides=NAC", 1,

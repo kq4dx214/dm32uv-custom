@@ -10,5 +10,7 @@
 CONFIG_HOTSPOT ?= n
 # APRS is an amateur radio service; KISS over TCP and the APRS-IS client go with it
 CONFIG_APRS ?= n
+# Tone-Out currently shares the APRS receive audio capture infrastructure.
+CONFIG_TONE_OUT ?= n
 # Satellite tracking is an amateur-radio feature
 CONFIG_SATELLITE_TLE ?= n

@@ -6,6 +6,7 @@ on:
     branches:
       - dx25-dm32-only
       - dx25-optimization
+      - dx25-v1.0-beta
 
 permissions:
   contents: read
