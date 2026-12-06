@@ -105,7 +105,8 @@ typedef struct {
 	uint8_t home_key_count;
 	// Optional: what the screen hints call the keys that send QUICK and CONTEXT on a radio without * and # keys
 	// ("P1", "P2"; docs/spec/ui.md 1); NULL: "*" and "#"
-	const char *quick_label;
+	bool home_zone_key; // DX25: short star opens Zones on Home
+        const char *quick_label;
 	const char *context_label;
 	const hal_radio_t *radio;
 	const hal_power_t *power;

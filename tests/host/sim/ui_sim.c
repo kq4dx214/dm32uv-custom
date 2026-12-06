@@ -2639,6 +2639,11 @@ void ui_svc_next_aes_key(channel_t *c)
 }
 #endif
 
+void sim_dx25_zone_key(bool enabled)
+{
+        board.home_zone_key = enabled;
+}
+
 void sim_reset(const sim_geom_t *g, sim_map_t map)
 {
 	emergency_on = false;
@@ -2662,6 +2667,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	board.side_key_names = maps[map].names;
 	board.side_key_count = maps[map].side_n;
 	board.caps = maps[map].caps;
+	board.home_zone_key = false;
 	board.gps = NULL;
 	sim_gps = SIM_GPS_NONE;
 	board.bands = bands;

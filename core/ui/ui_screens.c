@@ -806,9 +806,9 @@ void ui_draw_hint(const char *text, bool toast)
 	}
 	gfx_fill(0, L->hint_y, w, gfx_height() - L->hint_y, bg);
 	if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1 &&
-	    strcmp(text, "OK Menu  * Quick") == 0 &&
-	    gfx_text_width(f, "OK Menu") <= w / 2 - 4 &&
-	    gfx_text_width(f, "* Quick") <= w / 2 - 4) {
+	    strcmp(text, "Menu  Zone") == 0 &&
+	    gfx_text_width(f, "Menu") <= w / 2 - 4 &&
+	    gfx_text_width(f, "Zone") <= w / 2 - 4) {
 		color_t edge = RGB565(48, 91, 128);
 		gfx_hline(0, L->hint_y, w, edge);
 		gfx_vline(w / 2, L->hint_y, gfx_height() - L->hint_y, edge);
@@ -817,14 +817,14 @@ void ui_draw_hint(const char *text, bool toast)
 
              // APX V0.5: larger, vertically centered soft keys.
              if (mh >= L->medium->h + 4 &&
-                 gfx_text_width(L->medium, "OK Menu") <= w / 2 - 4 &&
-                 gfx_text_width(L->medium, "* Quick") <= w / 2 - 4)
+                 gfx_text_width(L->medium, "Menu") <= w / 2 - 4 &&
+                 gfx_text_width(L->medium, "Zone") <= w / 2 - 4)
                      mf = L->medium;
 
              int my = L->hint_y + (mh - mf->h) / 2;
 
-             gfx_text(mf, (w / 2 - gfx_text_width(mf, "OK Menu")) / 2, my, "OK Menu", fg);
-		gfx_text(mf, w / 2 + (w - w / 2 - gfx_text_width(mf, "* Quick")) / 2, my, "* Quick", fg);
+             gfx_text(mf, (w / 2 - gfx_text_width(mf, "Menu")) / 2, my, "Menu", fg);
+		gfx_text(mf, w / 2 + (w - w / 2 - gfx_text_width(mf, "Zone")) / 2, my, "Zone", fg);
 		return;
 	}
 
@@ -2965,7 +2965,7 @@ static const char *home_hint(const radio_view_t *v, const ui_state_t *s)
         }
     }
 
-    return s->home_hint != NULL ? s->home_hint : TR(HOME_HINT_MENU_QUICK, "OK Menu  * Quick");
+    return s->home_hint != NULL ? s->home_hint : (board.home_zone_key ? TR(HOME_HINT_MENU_ZONE, "Menu  Zone") : TR(HOME_HINT_MENU_QUICK, "OK Menu  * Quick"));
 }
 
 // The largest font no taller than room in which text fits the width (at least the medium font), trying each of the

@@ -1873,6 +1873,32 @@ static void about_checks(void)
 
 // Transmitting, at every display class: a private call shows the contact's name, even a 16-character one (the ID
 // gives way first), and its title says "Private" where a group call's has "TG"; a group call never says "Private"
+extern void sim_dx25_zone_key(bool enabled);
+
+static void dx25_zone_checks(void)
+{
+        char err[300];
+        static const char *const scripts[] = {
+                "quick expect:screen=zones back expect:screen=home",
+                "quick down ok wait:1000 expect:screen=home expect:zone=1 expect:pos=1",
+                "ok expect:screen=hub quick expect:screen=quick",
+		"long:quick expect:locked=1 long:quick expect:locked=0",
+                "ok 4 up ok expect:vfo=1 quick expect:screen=quick",
+        };
+
+        for (int g = 0; g < sim_geom_count; g++) {
+                for (size_t i = 0; i < sizeof scripts / sizeof scripts[0]; i++) {
+                        sim_reset(&sim_geoms[g], SIM_MAP_K);
+                        sim_dx25_zone_key(true);
+                        if (!sim_run(scripts[i], err, sizeof err)) {
+                                printf("FAIL DX25 Zone [%s]: %s\n", sim_geoms[g].name, err);
+                                fails++;
+                        }
+                }
+        }
+        sim_dx25_zone_key(false);
+}
+
 static void call_screen_checks(void)
 {
 	static const struct { const char *name, *script, *expect; } cases[] = {
@@ -2465,6 +2491,7 @@ int main(void)
 	printf("# %d flows run\n", flows_run);
 	about_checks();
 	call_screen_checks();
+	dx25_zone_checks();
 #if CONFIG_DMR_TRUNK
 	t3_other_checks();
 #endif

@@ -103,9 +103,14 @@ msgid " ago"
 msgstr " il y a"
 
 #: core/ui/ui_app.c core/ui/ui_screens.c
+msgctxt "HOME_HINT_MENU_ZONE"
+msgid "Menu  Zone"
+msgstr "Menu  Zone"
+
+#: core/ui/ui_app.c core/ui/ui_screens.c
 msgctxt "HOME_HINT_MENU_QUICK"
 msgid "OK Menu  * Quick"
-msgstr "OK Menu  * Rapide"
+msgstr "Menu  Zone"
 
 #: core/ui/ui_app.c
 msgctxt "HOME_HINT_MENU_HOLD_QUICK"

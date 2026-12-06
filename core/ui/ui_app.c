@@ -73,6 +73,8 @@ static char home_hint[32];
 // The hint's keys part, in the language in use: the quick settings key, or holding OK on a radio without it
 static const char *home_hint_keys(void)
 {
+	if (board.home_zone_key && has_quick_key)
+		return TR(HOME_HINT_MENU_ZONE, "Menu  Zone");
 	return has_quick_key ? TR(HOME_HINT_MENU_QUICK, "OK Menu  * Quick") :
 		TR(HOME_HINT_MENU_HOLD_QUICK, "OK Menu  Hold OK Quick");
 }
@@ -1257,8 +1259,8 @@ bool ui_home_key(const input_event_t *ev)
 		dirty = true;
 		return true;
 	case ACT_QUICK:
-		ui_push(SCR_QUICK, 0);
-		return true;
+                ui_push(board.home_zone_key && !view->vfo && stack[sp].scr == SCR_HOME ? SCR_ZONES : SCR_QUICK, 0);
+                return true;
 	case ACT_CONTEXT:
 		if (ui_st.entry)
 			entry_commit();		// # tunes the typed frequency, like OK
