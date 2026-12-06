@@ -27,7 +27,8 @@
 #define Q_NONE		0xFFFFu
 // A fit's error: 256 x the mean square distance of the samples from the fitted line, in symbol levels. 92 is 0.6
 // of a level RMS, where slicing already fails often: a sync worse than that gives no timing worth taking
-#define Q_MAX		92
+#define Q_MAX             92
+#define Q_MAX_C4FM        110
 #define LVL_NOM		(LINE_LVL * 256)
 #define LVL_MAX		(LVL_NOM * 3 / 2)
 #define LVL_MIN_KNOWN	(LVL_NOM * 7 / 12)	// as the framer's limits
@@ -422,6 +423,7 @@ static void filtered(air_softmodem_t *m, int32_t v, uint32_t t_us)
 	unsigned at = m->line_at, ph = m->phase;
 	unsigned steps = ((unsigned)m->steps[ph] << 1 | (unsigned)(y > m->line[at >= SPS ? at - SPS : at + LINE - SPS])) & 0xFFFFu;
 	uint16_t q = Q_NONE;
+        const uint16_t q_max = m->p->shape == AIR_SHAPE_C4FM ? Q_MAX_C4FM : Q_MAX;
 	uint8_t which = 0;
 	int16_t lvl = 0, off = 0;
 
@@ -438,7 +440,7 @@ static void filtered(air_softmodem_t *m, int32_t v, uint32_t t_us)
 	// near side is the sample before, fitted now if it was not then
 	if (!m->hold && (m->cand_q != Q_NONE || gate(m, steps))) {
 		q = search(m, 0, &which, &lvl, &off);
-		if (!m->fitted && q <= Q_MAX) {
+		if (!m->fitted && q <= q_max) {
 			uint8_t w;
 			int16_t l, o;
 
@@ -461,7 +463,7 @@ static void filtered(air_softmodem_t *m, int32_t v, uint32_t t_us)
 		} else {
 			commit(m, 1, q);
 		}
-	} else if (q <= Q_MAX) {
+	} else if (q <= q_max) {
 		m->cand_prev_q = m->last_q;
 		m->cand_q = q;
 		m->cand_sync = which;
