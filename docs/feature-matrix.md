@@ -56,7 +56,7 @@ is `tools/bringup.py list --radio <id>`.
 | `nxdn` | off |
 | `nxdn_scrambler` | off |
 | `dstar` | not written |
-| `mbe2400` | not recorded |
+| `mbe2400` | off |
 | `dmr_voice` | pass (seed) |
 | `dmr_privacy` | not recorded |
 | `dmr_aes` | not recorded |
@@ -104,6 +104,7 @@ is `tools/bringup.py list --radio <id>`.
 | `aprs_afsk` | not recorded |
 | `aprs_dmr` | not recorded |
 | `aprs_rx` | pass (seed) |
+| `tone_out` | not recorded |
 | `aprs_mute` | not recorded |
 | `aprs_igate` | not recorded |
 | `gps_sky` | not recorded |
@@ -310,8 +311,9 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `NXDN` | ○ |
 | `NXDN_SCRAMBLER` | ○ |
 | `AIR_RAW` | ● |
-| `MBE2400` | ● |
+| `MBE2400` | ○ |
 | `DSTAR` | … |
+| `TONE_OUT` | ● |
 | Voltage reading (board, no switch) | Battery |
 | Clock kept through power-off (board, no switch) | Yes |
 <!-- end generated -->
