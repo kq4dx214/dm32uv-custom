@@ -2303,7 +2303,8 @@ static void night_checks(void)
 			continue;
 		for (size_t i = 0; i < sizeof scripts / sizeof scripts[0]; i++) {
 			sim_reset(&sim_geoms[g], SIM_MAP_K);
-			snprintf(buf, sizeof buf, "color:teal theme:night %s", scripts[i]);
+			sim_dx25_zone_key(true);
+                        snprintf(buf, sizeof buf, "color:teal theme:night %s", scripts[i]);
 			if (!sim_run(buf, err, sizeof err)) {
 				printf("FAIL night [%s] \"%s\": %s\n", sim_geoms[g].name, scripts[i], err);
 				fails++;

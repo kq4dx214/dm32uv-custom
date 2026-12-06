@@ -24,6 +24,19 @@ static const font_t *font_largest;	// the large text setting's font (large_font)
 ui_colors_t ui_col;
 static uint8_t ui_theme;
 
+// DX25: Day and Red Night share the APX layout.
+static bool ui_is_apx(void)
+{
+        return ui_theme == UI_THEME_LIGHT ||
+               ui_theme == UI_THEME_NIGHT;
+}
+
+static color_t apx_edge_color(void)
+{
+        return ui_theme == UI_THEME_NIGHT ?
+               RGB565(112, 0, 0) : RGB565(48, 91, 128);
+}
+
 static uint8_t ui_accent;	// UI_ACCENT_*
 static bool ui_strip_fill;
 
@@ -488,7 +501,7 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 		int bh = f->ascent - 2 < 5 ? 5 : f->ascent - 2;
 
                 // APX V0.4: larger battery and signal icons.
-                if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1 &&
+                if (ui_is_apx() && gfx_bpp() != 1 &&
                     !titled && w >= 220 && st == RS_IDLE &&
                     !s->locked && !s->unread &&
                     !s->scanning && !v->monitor &&
@@ -760,7 +773,7 @@ void ui_draw_hint(const char *text, bool toast)
 	int w = gfx_width();
 	char fit[64];
 	color_t bg = toast ? ui_col.fg : ui_col.hint_bg;
-	color_t fg = toast ? ui_col.bg : (ui_theme == UI_THEME_LIGHT ? ui_col.fg : ui_col.dim);
+	color_t fg = toast ? ui_col.bg : (ui_is_apx() ? ui_col.fg : ui_col.dim);
 	if (gfx_bpp() == 1 && !toast)
 		fg = ui_col.fg;
 	if (toast) {
@@ -805,11 +818,11 @@ void ui_draw_hint(const char *text, bool toast)
 		return;
 	}
 	gfx_fill(0, L->hint_y, w, gfx_height() - L->hint_y, bg);
-	if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1 &&
+	if (ui_is_apx() && gfx_bpp() != 1 &&
 	    strcmp(text, "Menu  Zone") == 0 &&
 	    gfx_text_width(f, "Menu") <= w / 2 - 4 &&
 	    gfx_text_width(f, "Zone") <= w / 2 - 4) {
-		color_t edge = RGB565(48, 91, 128);
+		color_t edge = apx_edge_color();
 		gfx_hline(0, L->hint_y, w, edge);
 		gfx_vline(w / 2, L->hint_y, gfx_height() - L->hint_y, edge);
 		const font_t *mf = f;
@@ -853,8 +866,8 @@ void ui_draw_hint(const char *text, bool toast)
 		lw = gfx_text_width(f, left);
 	}
 	int margin = lw + (rw && lw ? f->w : 0) + rw <= w - 2 ? 1 : 0;
-    if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1) {
-        color_t edge = RGB565(48, 91, 128);
+    if (ui_is_apx() && gfx_bpp() != 1) {
+        color_t edge = apx_edge_color();
         gfx_hline(0, L->hint_y, w, edge);
         if (lw > 0 && rw > 0 && lw + f->w + rw <= w) {
             int split = w - margin - rw - f->w / 2;
@@ -1233,7 +1246,7 @@ static void draw_place(const radio_view_t *v, const ui_state_t *s)
 	sbuf_t b;
 
 	// DX25 V0.9: centered zone and channel name.
-        if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1 && L->zone_y >= 0 &&
+        if (ui_is_apx() && gfx_bpp() != 1 && L->zone_y >= 0 &&
             !v->vfo && !s->entry && !v->temporary) {
                 const font_t *zf = L->medium;
                 int room = w - 4;
@@ -1293,7 +1306,7 @@ if (L->zone_y >= 0) {
 			gfx_text(L->small, w - rw, L->zone_y, right, ui_col.dim);
 		gfx_text_fit(L->small, left, w - rw - L->small->w, fit, sizeof fit);
 		int zone_x = 0;
-        if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1 && !v->vfo) {
+        if (ui_is_apx() && gfx_bpp() != 1 && !v->vfo) {
             int room = w - rw - L->small->w;
             int width = gfx_text_width(L->small, fit);
             zone_x = room > width ? (room - width) / 2 : 0;
@@ -1335,7 +1348,7 @@ if (L->zone_y >= 0) {
 	if (gfx_text_width(nf, v->ch.name) > avail)
 		nf = L->small;
 	gfx_text_fit(nf, v->ch.name, avail, fit, sizeof fit);
-	if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1) {
+	if (ui_is_apx() && gfx_bpp() != 1) {
         int name_w = gfx_text_width(nf, fit);
         if (avail > name_w)
             x += (avail - name_w) / 2;
@@ -1452,7 +1465,7 @@ static void draw_talk(const radio_view_t *v, bool label_first)
 		sb_str(&b, TEXT_ALT_CLOSE);
 	}
 	// Too wide: shorter text, never a smaller font
-	if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1 && !v->vfo) {
+	if (ui_is_apx() && gfx_bpp() != 1 && !v->vfo) {
 		char centered[40];
 		int aw = arrow ? gfx_text_width(f, GLYPH_ARROW) : 0;
 		gfx_text_fit(f, buf, gfx_width() - aw, centered, sizeof centered);
@@ -1953,7 +1966,7 @@ static void draw_talk_dmr(const radio_view_t *v, bool label_first)
 	int w = gfx_width();
 
         // APX V0.5: larger centered DMR group target.
-        if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1 &&
+        if (ui_is_apx() && gfx_bpp() != 1 &&
             !v->vfo && !d->reply_active && !d->target_private &&
             !v->ch.rx_only && !d->sfr_rpt && d->active &&
             (v->ch.kind == CODEPLUG_KIND_NONE ||
@@ -2118,7 +2131,7 @@ static void draw_chips_dmr(const radio_view_t *v, const ui_state_t *s)
 	char buf[40];
 	sbuf_t b;
 	// APX V0.5: larger centered DMR channel information.
-        if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1 &&
+        if (ui_is_apx() && gfx_bpp() != 1 &&
             !v->vfo && !v->dmr.rmo &&
             !v->dmr.hear_all && !s->hear_all &&
             !s->privacy && !v->dmr.privacy &&
@@ -2256,7 +2269,7 @@ static void draw_last_heard(const radio_view_t *v, const ui_state_t *s, int y)
 	char who[24], where[48], fit[48];
 	sbuf_t b;
 	if (d->last_ms == 0) {
-                if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1)
+                if (ui_is_apx() && gfx_bpp() != 1)
                         return;
 		gfx_text(sm, 0, y + (ui_layout.activity_h - sm->h) / 2, TR(EMPTY_NO_CALLS_HEARD, "No calls heard yet"),
 			ui_col.dim);	// centered
@@ -2338,7 +2351,7 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 		}
 		const font_t *big = gfx_text_width(L->large, word) <= w ? L->large : L->medium;
 		gfx_text_fit(big, word, w, buf, sizeof buf);	// a translation too wide even for the medium font
-		if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1) {
+		if (ui_is_apx() && gfx_bpp() != 1) {
             gfx_fill(0, y, w, big->h, ui_col.tx);
             gfx_text(big, (w - gfx_text_width(big, buf)) / 2, y, buf, ui_col.pill_fg);
         } else {
@@ -2386,7 +2399,7 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 	char fit[40];
 	gfx_text_fit(big, buf, w, fit, sizeof fit);
 	int caller_x = 0;
-    if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1) {
+    if (ui_is_apx() && gfx_bpp() != 1) {
         caller_x = (w - gfx_text_width(big, fit)) / 2;
         if (caller_x < 0)
             caller_x = 0;
@@ -2551,7 +2564,7 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 	bool meter = v->state == RS_RX || (v->state == RS_IDLE && v->monitor && v->ch.mode != RADIO_MODE_DMR);
 	// APX V0.5.1: keep the Home screen during DMR calls.
 #if CONFIG_DMR
-    if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1 &&
+    if (ui_is_apx() && gfx_bpp() != 1 &&
         dmr_call_screen(v) && L->activity_h >= 3 * sm->h + 2) {
         const radio_dmr_view_t *d = &v->dmr;
         bool tx = v->state == RS_TX;
@@ -2684,7 +2697,7 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 #endif
 
     /* APX V0.6: clean FM receive activity. */
-    if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1 &&
+    if (ui_is_apx() && gfx_bpp() != 1 &&
         w >= 220 && L->zone_y >= 0 &&
         !v->vfo && !s->entry && !v->temporary &&
         !s->large_text && !v->monitor &&
@@ -2700,7 +2713,7 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
     }
 
     /* APX V0.6: clean FM and P25 voice transmit display. */
-    if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1 &&
+    if (ui_is_apx() && gfx_bpp() != 1 &&
         w >= 220 && L->zone_y >= 0 &&
         !v->vfo && !s->entry && !v->temporary &&
         !s->large_text &&
@@ -2721,7 +2734,7 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 
     /* APX V0.6: clean conventional P25 receive display. */
 #if CONFIG_P25 && CONFIG_AIR
-    if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1 &&
+    if (ui_is_apx() && gfx_bpp() != 1 &&
         w >= 220 && L->zone_y >= 0 &&
         !v->vfo && !s->entry && !v->temporary &&
         !s->large_text && !v->monitor &&
@@ -2780,7 +2793,7 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 			break;
 		}
 #endif
-		if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1 && !v->monitor) {
+		if (ui_is_apx() && gfx_bpp() != 1 && !v->monitor) {
             gfx_fill(0, y2, w, sm->h, ui_col.tx);
             const char *label = TR(STATE_RECEIVING, "Receiving");
             gfx_text(sm, (w - gfx_text_width(sm, label)) / 2, y2, label, ui_col.pill_fg);
@@ -2797,7 +2810,7 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 		}
 		sb_mmss(&b, v->tx_elapsed_ms / 1000u);
 		int tw = gfx_text_width(big, buf);
-		bool apx_tx = ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1;
+		bool apx_tx = ui_is_apx() && gfx_bpp() != 1;
         if (apx_tx)
             gfx_fill(0, y, w, big->h, ui_col.tx);
         gfx_text(big, w - tw, y, buf,
@@ -2859,7 +2872,7 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 #endif
 #if CONFIG_DMR
 		if (v->ch.mode == RADIO_MODE_DMR && v->dmr.active) {
-			if (ui_theme != UI_THEME_LIGHT || gfx_bpp() == 1)
+			if (!ui_is_apx() || gfx_bpp() == 1)
                             draw_last_heard(v, s, y);	// hear all shows as "All" in the chips and in the hint
 			break;
 		}
@@ -2874,7 +2887,7 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 				sb_str(&b, " ");
 				sb_age(&b, s->now_ms - aprs_v.last_msg_ms);
 			} else if (v->last_rx_ms &&
-       !(ui_theme == UI_THEME_LIGHT &&
+       !(ui_is_apx() &&
          gfx_bpp() != 1 &&
          w >= 220 && L->zone_y >= 0 &&
          !v->vfo && !s->entry &&
@@ -2885,13 +2898,13 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 				sb_str(&b, TR(ACTIVITY_BODY_LAST, "Last activity "));
 				sb_age(&b, s->now_ms - v->last_rx_ms);
 			} else {
-				if (ui_theme != UI_THEME_LIGHT || gfx_bpp() == 1)
+				if (!ui_is_apx() || gfx_bpp() == 1)
 				sb_str(&b, TR(ACTIVITY_EMPTY, "No activity yet"));
 			}
 		}
 #else
 		if (v->last_rx_ms &&
-       !(ui_theme == UI_THEME_LIGHT &&
+       !(ui_is_apx() &&
          gfx_bpp() != 1 &&
          w >= 220 && L->zone_y >= 0 &&
          !v->vfo && !s->entry &&
@@ -2902,7 +2915,7 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 			sb_str(&b, TR(ACTIVITY_BODY_LAST, "Last activity "));
 			sb_age(&b, s->now_ms - v->last_rx_ms);
 		} else {
-			if (ui_theme != UI_THEME_LIGHT || gfx_bpp() == 1)
+			if (!ui_is_apx() || gfx_bpp() == 1)
 				sb_str(&b, TR(ACTIVITY_EMPTY, "No activity yet"));
 		}
 #endif
@@ -2951,7 +2964,7 @@ static const char *home_hint(const radio_view_t *v, const ui_state_t *s)
 #endif
 	if (v->vfo)
 		return TR(HOME_HINT_VFO, "0-9 freq  * Quick  Up/Dn");
-	if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1 &&
+	if (ui_is_apx() && gfx_bpp() != 1 &&
         s->home_hint != NULL) {
         static char apx_hint[32];
         const char *caller = strstr(s->home_hint, "  # ");
@@ -3041,7 +3054,7 @@ void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
 #if CONFIG_DMR
 	ui_st_dmr_off = s->dmr_off;
 	if (dmr_call_screen(v) &&
-        (ui_theme != UI_THEME_LIGHT || gfx_bpp() == 1 ||
+        (!ui_is_apx() || gfx_bpp() == 1 ||
          gfx_width() < 220 || ui_layout.zone_y < 0 ||
          s->large_text || v->vfo || s->entry || v->temporary ||
          ui_layout.activity_h < 3 * ui_layout.small->h + 2)) {
@@ -3054,12 +3067,12 @@ void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
 #endif
 	gfx_clear(ui_col.bg);
     // APX V0.5.2: reserve essential colors before drawing.
-    if (ui_theme == UI_THEME_LIGHT && gfx_bpp() == 4) {
+    if (ui_is_apx() && gfx_bpp() == 4) {
         gfx_pixel(0, 0, ui_col.hint_bg);
         gfx_pixel(0, 0, ui_col.tx);
         gfx_pixel(0, 0, ui_col.pill_fg);
         gfx_pixel(0, 0, ui_col.fg);
-        gfx_pixel(0, 0, RGB565(48, 91, 128));
+        gfx_pixel(0, 0, apx_edge_color());
         gfx_pixel(0, 0, ui_col.bg);
     }
 	ui_draw_top(v, s, NULL, NULL);
@@ -3069,7 +3082,7 @@ void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
                 ui_layout_t saved_layout = ui_layout;
 
                 // APX V0.5: expanded and centered Home layout.
-                if (ui_theme == UI_THEME_LIGHT && gfx_bpp() != 1 &&
+                if (ui_is_apx() && gfx_bpp() != 1 &&
                     gfx_width() >= 220 && ui_layout.zone_y >= 0 &&
                     !v->vfo && !s->entry && !v->temporary) {
                         int zone_extra = ui_layout.large->h + ui_layout.medium->h - ui_layout.small->h;
@@ -3102,7 +3115,7 @@ void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
                 }
 
                 draw_place(v, s);
-                if (!(ui_theme == UI_THEME_LIGHT &&
+                if (!(ui_is_apx() &&
                       gfx_bpp() != 1 &&
                       ui_layout.zone_y >= 0 &&
                       !v->vfo && !s->entry &&
@@ -3111,7 +3124,7 @@ void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
                     draw_chips(v, s);
                 }
                 if (ui_layout.sep_y >= 0 &&
-                    !(ui_theme == UI_THEME_LIGHT &&
+                    !(ui_is_apx() &&
                       gfx_bpp() != 1))
                         gfx_hline(0, ui_layout.sep_y, gfx_width(), ui_col.line);
                 draw_activity(v, s);
