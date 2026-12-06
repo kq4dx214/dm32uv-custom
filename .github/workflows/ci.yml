@@ -36,6 +36,7 @@ on:
       - "platform/**"
       - "tests/**"
       - "site/**"
+      - "docs/feature-matrix.md"
       - "third_party/**"
       - "tools/**"
       - "LICENSES/**"
