@@ -29,7 +29,9 @@ static HRC_RAMFUNC void half_ready(void)
 	if (hrc7000_fm_rx_audio(modem, &ring[head & (RING - 1u)]) != 0) {
 		head = (uint16_t)(head + HRC7000_FM_RX_SAMPLES);
 		halves++;
-	}
+	} else {
+                dropped++;
+        }
 }
 
 void hrc_fm_rx_attach(hrc7000_t *m)

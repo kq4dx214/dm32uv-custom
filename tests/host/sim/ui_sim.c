@@ -71,6 +71,7 @@
 //                          text contains it / none does; markafter=<text> / nomarkafter=<text>: a mark is drawn just right of it / none is;
 //                          centered=<text>: a text that contains it is centered on the screen, to a character cell
 #include <stdio.h>
+#include "toneout/toneout_codeplug.h"
 #include <stdlib.h>
 #include <string.h>
 #include "ui_sim.h"
@@ -778,6 +779,10 @@ static struct {
 	bool air_set;		// saved with a block (ui_svc_write_channel_air)
 	ui_air_conv_t air;
 #endif
+#if CONFIG_TONE_OUT
+        bool paging_set;
+        toneout_config_t paging;
+#endif
 } sim_edits[SIM_EDITS];
 static uint8_t n_edits;
 
@@ -800,12 +805,69 @@ static int sim_write(uint16_t number, const channel_t *ch)
 		n_edits++;
 	sim_edits[i].number = number;
 	sim_edits[i].ch = *ch;
+#if CONFIG_TONE_OUT
+        sim_edits[i].paging_set = false;
+#endif
 #if CONFIG_P25 || CONFIG_NXDN
 	sim_edits[i].air_set = false;
 #endif
 	sim_rec.codeplug_writes++;
 	return i;
 }
+
+#if CONFIG_TONE_OUT
+bool toneout_codeplug_save(uint16_t number, const channel_t *ch,
+                          const toneout_config_t *cfg)
+{
+        if (!ch || !toneout_config_valid(cfg))
+                return false;
+
+        channel_t c = *ch;
+        c.kind = CODEPLUG_KIND_TONE_OUT;
+        c.system = CODEPLUG_SYSTEM_NONE;
+        c.mode = RADIO_MODE_DMR;
+        c.rx_only = true;
+        c.tx_hz = c.rx_hz;
+
+        int i = sim_write(number, &c);
+        if (i < 0)
+                return false;
+
+        sim_edits[i].paging = *cfg;
+        sim_edits[i].paging_set = true;
+        return true;
+}
+
+bool toneout_codeplug_read(uint16_t number, const channel_t *ch,
+                          toneout_config_t *cfg)
+{
+        if (!ch || !cfg ||
+            ch->kind != CODEPLUG_KIND_TONE_OUT ||
+            ch->mode != RADIO_MODE_DMR || !ch->rx_only)
+                return false;
+
+        for (uint8_t i = 0; i < n_edits; i++) {
+                if (sim_edits[i].number == number &&
+                    sim_edits[i].paging_set) {
+                        *cfg = sim_edits[i].paging;
+                        return toneout_config_valid(cfg);
+                }
+        }
+        return false;
+}
+
+bool ui_svc_write_channel_toneout(uint16_t number,
+                                 const channel_t *ch,
+                                 const toneout_config_t *cfg)
+{
+        if (!ch || ch->kind != CODEPLUG_KIND_TONE_OUT ||
+            !toneout_config_valid(cfg))
+                return false;
+        if (sim_hold())
+                return sim_held;
+        return toneout_codeplug_save(number, ch, cfg);
+}
+#endif
 
 bool ui_svc_write_channel(uint16_t number, const channel_t *ch, uint16_t from)
 {

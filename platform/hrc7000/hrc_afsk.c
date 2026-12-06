@@ -158,6 +158,13 @@ static bool rx_start(void)
 	return true;
 }
 
+static uint32_t rx_dropped(void)
+{
+        uint32_t halves, dropped;
+        hrc_fm_rx_stats(&halves, &dropped);
+        return dropped;
+}
+
 static void rx_stop(void)
 {
 	hrc_fm_rx_stop();
@@ -176,6 +183,7 @@ const hal_afsk_t hrc_afsk = {
 	.rx_start = rx_start,
 	.rx_read = hrc_fm_rx_read,
 	.rx_stop = rx_stop,
+        .rx_dropped = rx_dropped,
 #endif
 };
 #endif

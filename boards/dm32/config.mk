@@ -44,7 +44,7 @@ BOARD_NOT_WRITTEN += AUDIO_PROBE	# no board.audio_tap yet
 BOARD_NOT_WRITTEN += NET_USRP	# USRP's 8 kHz PCM both ways needs more than the host link's 115200 baud
 
 # DX25 experimental D-STAR software vocoder
-CONFIG_MBE2400 ?= y
+CONFIG_MBE2400 ?= n
 
 # DX25 experimental D-STAR modem diagnostics
 CONFIG_AIR_RAW ?= y
@@ -75,3 +75,6 @@ MAXIMAL_SKIP += NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL
 MAXIMAL_SKIP += NET_RIGCTL NET_APRSIS NET_USRP
 MAXIMAL_SKIP += TFTP TFTP_IDDB DMR_CONTROL_STATION SNMP
 MAXIMAL_SKIP += DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW
+
+# DX25 V1.0 Beta - experimental FM two-tone paging
+CONFIG_TONE_OUT ?= y

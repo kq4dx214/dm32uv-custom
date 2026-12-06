@@ -9,6 +9,9 @@
 #include "codeplug/codeplug.h"
 #include "codeplug/zone_edit.h"
 #include "codeplug/codeplug_tag.h"
+#if CONFIG_TONE_OUT
+#include "toneout/toneout_codeplug.h"
+#endif
 #include "settings/settings.h"
 #include "storage/storage.h"
 #include "sim/sim_flash.h"
@@ -543,6 +546,84 @@ static void test_add_copy_tag(void)
 	CHECK(codeplug_channel(op.channel, &back) && back.kind == CODEPLUG_KIND_NONE && back.rx_only);
 }
 
+#if CONFIG_TONE_OUT
+static void test_toneout_zone(void)
+{
+        fresh();
+
+        channel_t c = make("Local FM", 146520000);
+        CHECK(codeplug_set_channel(1, &c));
+
+        zone_t z = zone_of("Fire EMS",
+                           (const uint16_t[]){ 1 }, 1);
+        uint16_t at;
+        CHECK(zone_edit_create(&z, &at) == ZONE_EDIT_OK);
+
+        zone_op_t op;
+        memset(&op, 0, sizeof op);
+        op.kind = ZONE_OP_ADD_NEW;
+        op.zone = at;
+        op.pos = 1;
+        op.channel = codeplug_free_channel();
+        op.ch = make("Fire Paging", 154000000);
+        op.ch.kind = CODEPLUG_KIND_TONE_OUT;
+        op.ch.system = CODEPLUG_SYSTEM_NONE;
+        op.ch.rx_only = true;
+
+        op.toneout.tone_a = 6005;
+        op.toneout.tone_b = 9007;
+        op.toneout.rearm_seconds = 10;
+
+        CHECK(zone_edit_apply(&op, NULL) == ZONE_EDIT_OK);
+        CHECK(holds(at,
+                    (const uint16_t[]){ 1, op.channel }, 2));
+
+        channel_t back;
+        toneout_config_t cfg;
+
+        CHECK(codeplug_channel(op.channel, &back));
+        CHECK(back.kind == CODEPLUG_KIND_TONE_OUT);
+        CHECK(back.rx_only);
+        CHECK(back.rx_hz == 154000000);
+        CHECK(back.tx_hz == back.rx_hz);
+        CHECK(toneout_codeplug_read(op.channel, &back, &cfg));
+        CHECK(cfg.tone_a == 6005);
+        CHECK(cfg.tone_b == 9007);
+        CHECK(cfg.rearm_seconds == 10);
+
+        boot_again();
+
+        CHECK(codeplug_channel(op.channel, &back));
+        CHECK(toneout_codeplug_read(op.channel, &back, &cfg));
+        CHECK(cfg.tone_a == 6005);
+        CHECK(cfg.tone_b == 9007);
+        CHECK(cfg.rearm_seconds == 10);
+        CHECK(holds(at,
+                    (const uint16_t[]){ 1, op.channel }, 2));
+
+        /* Invalid tone pair must not create a channel. */
+        uint16_t saved = op.channel;
+        op.channel = codeplug_free_channel();
+        op.pos = 2;
+        op.toneout.tone_b = op.toneout.tone_a;
+
+        CHECK(zone_edit_apply(&op, NULL) != ZONE_EDIT_OK);
+        CHECK(!codeplug_channel_used(op.channel));
+        CHECK(holds(at, (const uint16_t[]){ 1, saved }, 2));
+
+        /* An existing channel must never be overwritten. */
+        op.channel = 1;
+        op.toneout.tone_b = 9007;
+
+        CHECK(zone_edit_apply(&op, NULL) != ZONE_EDIT_OK);
+        CHECK(codeplug_channel(1, &back));
+        CHECK(strcmp(back.name, "Local FM") == 0);
+        CHECK(back.kind == CODEPLUG_KIND_NONE);
+
+        printf("Tone-Out zone checks completed\n");
+}
+#endif
+
 int main(void)
 {
 	test_list();
@@ -554,6 +635,9 @@ int main(void)
 	test_refusals();
 	test_power_cut();
 	test_add_copy_tag();
+#if CONFIG_TONE_OUT
+        test_toneout_zone();
+#endif
 	if (failures) {
 		printf("zoneEditTest: %d failures\n", failures);
 		return 1;

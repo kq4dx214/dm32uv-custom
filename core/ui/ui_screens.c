@@ -563,6 +563,10 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 	// Left side: the mode, and one mode word when there is room for it with a space either side. In dual watch the
 	// mode is the selected channel's (the tuned one alternates) and the word is DUAL
 	const char *mw = mode_word(v);
+#if CONFIG_TONE_OUT
+        if (v->ch.kind == CODEPLUG_KIND_TONE_OUT)
+                mw = "FM";
+#endif
 #if CONFIG_DUAL_WATCH
 	if (s->dual.on && !v->aprs_tx)
 		mw = dual_mode_word(&s->dual.pane[s->dual.sel]);
@@ -570,6 +574,11 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 	if (v->aprs_tx)
 		mw = "FM";
 	int lx = gfx_text(f, x, ty, mw, sfg);
+#if CONFIG_TONE_OUT
+        if (v->ch.kind == CODEPLUG_KIND_TONE_OUT &&
+            strip_fits(f, lx, rx, "RX ONLY"))
+                lx = gfx_text(f, lx + f->w, ty, "RX ONLY", sfg);
+#endif
 #if CONFIG_DUAL_WATCH
 	if (s->dual.on && !v->aprs_tx && strip_fits(f, lx, rx, TR(TOP_CHIP_DUAL, "DUAL")))
 		lx = gfx_text(f, lx + f->w, ty, TR(TOP_CHIP_DUAL, "DUAL"), swarn);
@@ -1262,9 +1271,31 @@ static void draw_place(const radio_view_t *v, const ui_state_t *s)
                 gfx_text(zf, (w - gfx_text_width(zf, fit)) / 2,
                          L->zone_y, fit, ui_col.fg);
 
-draw_apx_name(v->ch.name,
-                      L->channel_y,
-                      L->activity_y - 4);
+#if CONFIG_TONE_OUT
+                if (v->ch.kind == CODEPLUG_KIND_TONE_OUT) {
+                        const font_t *ff = L->medium;
+                        sb_init(&b, buf, sizeof buf);
+                        sb_freq(&b, v->ch.rx_hz);
+                        sb_str(&b, " MHz");
+
+                        if (gfx_text_width(ff, buf) > w - 4)
+                                ff = L->small;
+
+                        int fy = L->activity_y - ff->h - 4;
+
+                        if (fy - L->channel_y >= L->small->h + 4) {
+                                draw_apx_name(v->ch.name,
+                                              L->channel_y, fy - 2);
+                                gfx_text(ff,
+                                         (w - gfx_text_width(ff, buf)) / 2,
+                                         fy, buf, ui_col.fg);
+                                return;
+                        }
+                }
+#endif
+                draw_apx_name(v->ch.name,
+                              L->channel_y,
+                              L->activity_y - 4);
         return;
         }
 
@@ -2559,6 +2590,48 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 	char buf[96], fit[48];
 	sbuf_t b;
 	sb_init(&b, buf, sizeof buf);
+
+#if CONFIG_TONE_OUT
+        // DX25 dedicated paging activity.
+        if (v->ch.kind == CODEPLUG_KIND_TONE_OUT) {
+                bool alert = v->toneout_running && v->toneout_alerted;
+
+                const char *label = !v->toneout_running ?
+                        "TONE OUT UNAVAILABLE" :
+                        alert ? "TONE OUT ALERT" :
+                        "TONE OUT STANDBY";
+
+                const font_t *bf = L->medium;
+
+                if (gfx_text_width(bf, label) > w - 4 ||
+                    bf->h > L->activity_h)
+                        bf = sm;
+
+                gfx_text_fit(bf, label, w - 4, fit, sizeof fit);
+
+                color_t bg = alert ? ui_col.tx :
+                        !v->toneout_running ? ui_col.warn :
+                        ui_col.hint_bg;
+
+                color_t fg = alert ? ui_col.pill_fg : ui_col.fg;
+
+                if (!v->toneout_running)
+                        fg = ui_col.pill_dark_fg;
+
+                if (gfx_bpp() == 1) {
+                        bg = ui_col.fg;
+                        fg = ui_col.bg;
+                }
+
+                if (bf->h <= L->activity_h) {
+                        gfx_fill(0, y, w, bf->h, bg);
+                        gfx_text(bf,
+                                 (w - gfx_text_width(bf, fit)) / 2,
+                                 y, fit, fg);
+                }
+                return;
+        }
+#endif
 
 	// The monitor open on a quiet channel shows the meter too: what the receiver hears with nothing to open the squelch
 	bool meter = v->state == RS_RX || (v->state == RS_IDLE && v->monitor && v->ch.mode != RADIO_MODE_DMR);

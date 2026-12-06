@@ -563,6 +563,10 @@ typedef struct {
 #if CONFIG_RADIO_DETOUR
 	radio_detour_view_t detour;
 #endif
+#if CONFIG_TONE_OUT
+        bool toneout_running;
+        bool toneout_alerted;
+#endif
 } radio_view_t;
 
 // view.temp bits

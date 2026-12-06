@@ -335,6 +335,9 @@
 #ifndef CONFIG_APRS_RX
 #define CONFIG_APRS_RX			CONFIG_APRS_AFSK
 #endif
+#ifndef CONFIG_TONE_OUT
+#define CONFIG_TONE_OUT 0
+#endif
 #ifndef CONFIG_APRS_IGATE
 #define CONFIG_APRS_IGATE		(CONFIG_APRS_RX && CONFIG_HOSTLINK)
 #endif
@@ -596,6 +599,9 @@
 #endif
 #if (CONFIG_APRS_RX && !CONFIG_APRS_AFSK) || (CONFIG_APRS_IGATE && !(CONFIG_APRS_RX && CONFIG_HOSTLINK))
 #error "an APRS sub-feature is on without its parent (APRS_RX needs APRS_AFSK; APRS_IGATE needs APRS_RX and HOSTLINK)"
+#endif
+#if CONFIG_TONE_OUT && !(CONFIG_FM && CONFIG_DMR && CONFIG_APRS_RX)
+#error "CONFIG_TONE_OUT needs FM, DMR and APRS_RX"
 #endif
 #if !CONFIG_FM && !CONFIG_DMR
 #error "at least one of CONFIG_FM and CONFIG_DMR"

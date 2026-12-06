@@ -138,12 +138,18 @@ bool codeplug_tag_copy(uint16_t from, uint16_t to, const channel_t *ch)
 	// A source whose record is a channel of its own: the copy was written as a stand-in (no tag followed it), so it
 	// takes that record's mode, receive-only bit and bandwidth before the tag says so. Where that fails the copy's
 	// tag says what its record is, a stand-in
-	if ((t.flags & CODEPLUG_TAG_BASE_OWN) != 0 && !codeplug_base_copy(from, to)) {
+	if (t.kind == CODEPLUG_KIND_TONE_OUT) {
+                if (t.flags != 0 ||
+                    t.system != CODEPLUG_SYSTEM_NONE ||
+                    ch->system != CODEPLUG_SYSTEM_NONE ||
+                    len != CODEPLUG_TAG_HDR + 6)
+                        return false;
+        } else if ((t.flags & CODEPLUG_TAG_BASE_OWN) != 0 && !codeplug_base_copy(from, to)) {
 		t.flags &= (uint8_t)~CODEPLUG_TAG_BASE_OWN;
 	}
 	v[1] = ch->system;
 	wr16(&v[2], codeplug_name_check(ch->name));
-	v[4] = (uint8_t)((t.flags & ~CODEPLUG_TAG_TX) | (ch->rx_only ? 0u : CODEPLUG_TAG_TX));
+	v[4] = (uint8_t)((t.flags & ~CODEPLUG_TAG_TX) | ((ch->rx_only || ch->kind == CODEPLUG_KIND_TONE_OUT) ? 0u : CODEPLUG_TAG_TX));
 	return codeplug_kv_set(tag_key(to), v, (uint16_t)len);
 }
 
@@ -189,7 +195,7 @@ void codeplug_tag_apply(uint16_t number, channel_t *ch)
 			      (uint16_t)(1u + block[1]) : 0;
 	}
 #endif
-	ch->rx_only = (t.flags & CODEPLUG_TAG_TX) == 0;
+	ch->rx_only = t.kind == CODEPLUG_KIND_TONE_OUT || (t.flags & CODEPLUG_TAG_TX) == 0;
 }
 
 uint8_t codeplug_tag_before_write(uint16_t number, const channel_t *ch, bool in_use, const char *old_name,
@@ -209,8 +215,9 @@ uint8_t codeplug_tag_before_write(uint16_t number, const channel_t *ch, bool in_
 	}
 	// A channel of a tagged kind keeps the base record every reader takes as harmless, also where its tag isn't (a
 	// copy at another number): DMR, receive only
-	*safe_shape = ch->kind != CODEPLUG_KIND_NONE &&
-		      !(action == CODEPLUG_TAG_W_FOLLOW && (t->flags & CODEPLUG_TAG_BASE_OWN) != 0);
+	*safe_shape = ch->kind == CODEPLUG_KIND_TONE_OUT ||
+                  (ch->kind != CODEPLUG_KIND_NONE &&
+		      !(action == CODEPLUG_TAG_W_FOLLOW && (t->flags & CODEPLUG_TAG_BASE_OWN) != 0));
 	return action;
 }
 
@@ -236,7 +243,7 @@ bool codeplug_tag_after_write(uint16_t number, const channel_t *ch, uint8_t acti
 	v[0] = t->kind;
 	v[1] = ch->system;
 	wr16(&v[2], codeplug_name_check(ch->name));
-	v[4] = (uint8_t)((t->flags & ~CODEPLUG_TAG_TX) | (ch->rx_only ? 0u : CODEPLUG_TAG_TX));
+	v[4] = (uint8_t)((t->flags & ~CODEPLUG_TAG_TX) | ((ch->rx_only || ch->kind == CODEPLUG_KIND_TONE_OUT) ? 0u : CODEPLUG_TAG_TX));
 	codeplug_kv_op_t op = { tag_key(number), (uint16_t)(CODEPLUG_TAG_HDR | CODEPLUG_KV_HEAD), v };
 	return codeplug_kv_write(&op, 1);
 }

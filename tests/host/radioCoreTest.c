@@ -484,7 +484,78 @@ static void air_step(void);	// with the far radio's engine, below
 static bool far_on_air(void) { return false; }
 #endif
 
+#if CONFIG_TONE_OUT
+#include <math.h>
+#include "hal_afsk.h"
+#include "toneout/toneout_codeplug.h"
+
+static bool paging_capture;
+static bool paging_capture_fail;
+static uint16_t paging_samples;
+static uint32_t paging_dropped;
+static unsigned paging_starts, paging_stops;
+static double paging_hz, paging_phase;
+
+static bool paging_start(void)
+{
+        if (paging_capture_fail || paging_capture)
+                return false;
+
+        paging_capture = true;
+        paging_samples = 0;
+        paging_phase = 0;
+        paging_starts++;
+        return true;
+}
+
+static void paging_stop(void)
+{
+        paging_capture = false;
+        paging_samples = 0;
+        paging_stops++;
+}
+
+static uint32_t paging_drop_count(void)
+{
+        return paging_dropped;
+}
+
+static uint16_t paging_read(int16_t *pcm, uint16_t max)
+{
+        if (!paging_capture)
+                return 0;
+
+        uint16_t n = paging_samples < max ?
+                paging_samples : max;
+
+        for (uint16_t i = 0; i < n; i++) {
+                pcm[i] = paging_hz == 0 ? 0 :
+                        (int16_t)(12000.0 * sin(paging_phase));
+
+                paging_phase +=
+                        6.283185307179586 * paging_hz / 8000.0;
+
+                if (paging_phase >= 6.283185307179586)
+                        paging_phase -= 6.283185307179586;
+        }
+
+        paging_samples -= n;
+        return n;
+}
+
+static const hal_afsk_t paging_afsk = {
+        .rx_rate_hz = 8000,
+        .rx_start = paging_start,
+        .rx_stop = paging_stop,
+        .rx_read = paging_read,
+        .rx_dropped = paging_drop_count,
+};
+#endif
+
 const board_t board = {
+#if CONFIG_TONE_OUT
+        .afsk = &paging_afsk,
+#endif
 	.name = "fake",
 	.hwopts = fake_hwopts,
 	.hwopt_count = 1,
@@ -673,7 +744,25 @@ static bool kv_set(uint16_t key, const uint8_t *v, uint16_t len)
 }
 uint8_t codeplug_kv_serial(void) { return kv_serial; }
 // The tag layer's writes (codeplug_tag.c): none in these tests
-bool codeplug_kv_set(uint16_t key, const void *value, uint16_t len) { (void)key; (void)value; (void)len; return false; }
+bool codeplug_kv_set(uint16_t key, const void *value, uint16_t len)
+{
+#if CONFIG_TONE_OUT
+        if (!kv_held &&
+            key >= CODEPLUG_KEY_CH_TAG &&
+            key < CODEPLUG_KEY_CH_TAG + NCH &&
+            value != NULL &&
+            len == 11u &&
+            ((const uint8_t *)value)[0] == CODEPLUG_KIND_TONE_OUT &&
+            kv_t3_n < KV_T3_MAX) {
+                kv_t3_set(key, value, (uint8_t)len);
+                return true;
+        }
+#endif
+        (void)key;
+        (void)value;
+        (void)len;
+        return false;
+}
 bool codeplug_kv_remove(uint16_t key) { (void)key; return false; }
 // The walk: c->at the next single key to try, up to CODEPLUG_KEY_TX_DENY_TONE, then the Tier III keys in order
 void codeplug_kv_begin(codeplug_kv_cursor_t *c, uint16_t lo, uint16_t hi)
@@ -898,6 +987,19 @@ static void rx_signal(uint8_t noise, bool tone_ok)
 	hw.st.rssi_dbm = noise < 50 ? -80 : -125;
 }
 
+#if CONFIG_TONE_OUT
+static void paging_feed(double hz, uint32_t ms, bool carrier)
+{
+        paging_hz = hz;
+        rx_signal(carrier ? 0 : 120, true);
+
+        for (uint32_t t = 0; t < ms; t += RADIO_POLL_MS) {
+                paging_samples = 8000u * RADIO_POLL_MS / 1000u;
+                poll_for(RADIO_POLL_MS);
+        }
+}
+#endif
+
 void storage_lock(void) {}
 void storage_unlock(void) {}
 void storage_quick_lock(void) {}
@@ -925,6 +1027,142 @@ static void start(void)
 	now = 1000;
 	radio_sm_init(&sm, now);
 }
+
+#if CONFIG_TONE_OUT
+static void test_toneout(void)
+{
+        setup_codeplug();
+        kv_t3_clear();
+
+        paging_capture = false;
+        paging_capture_fail = false;
+        paging_samples = 0;
+        paging_dropped = 0;
+        paging_starts = 0;
+        paging_stops = 0;
+
+        channel_t ch = chans[2];
+        strcpy(ch.name, "Fire Paging");
+        ch.rx_hz = 154000000;
+        ch.tx_hz = ch.rx_hz;
+        ch.mode = RADIO_MODE_FM;
+        ch.rx_only = true;
+
+        toneout_config_t cfg = { 6005, 9007, 10 };
+
+        CHECK(toneout_codeplug_save(2, &ch, &cfg));
+
+        start();
+        req(RREQ_ZONE_POS, 1);
+        poll_for(100);
+
+        CHECK(sm.view.channel_number == 2);
+        CHECK(sm.view.ch.kind == CODEPLUG_KIND_TONE_OUT);
+        CHECK(sm.view.ch.mode == RADIO_MODE_FM);
+        CHECK(sm.view.ch.rx_only);
+        CHECK(sm.view.toneout_running);
+        CHECK(paging_capture);
+        CHECK(!sm.view.toneout_alerted);
+        CHECK(!hw.audio);
+
+        // Ordinary carrier and unrelated audio remain muted.
+        paging_feed(1200.0, 1000, true);
+        CHECK(!sm.view.toneout_alerted);
+        CHECK(!hw.audio);
+
+        // Reversed tones must not trigger a page.
+        paging_feed(900.7, 1000, true);
+        paging_feed(600.5, 1000, true);
+        CHECK(!sm.view.toneout_alerted);
+        CHECK(!hw.audio);
+
+        paging_feed(0, 1000, false);
+
+        // Correct A followed by incorrect B must stay muted.
+        paging_feed(600.5, 1000, true);
+        paging_feed(1200.0, 1000, true);
+        CHECK(!sm.view.toneout_alerted);
+        CHECK(!hw.audio);
+
+        paging_feed(0, 1000, false);
+
+        // Tone A alone must not open the speaker.
+        paging_feed(600.5, 1000, true);
+        CHECK(!sm.view.toneout_alerted);
+        CHECK(!hw.audio);
+
+        // Correct Tone B completes the page.
+        paging_feed(900.7, 1000, true);
+        CHECK(sm.view.toneout_alerted);
+        CHECK(hw.audio);
+
+        // Dispatch audio remains open.
+        paging_feed(1200.0, 15000, true);
+        CHECK(sm.view.toneout_alerted);
+        CHECK(hw.audio);
+
+        // Five seconds of inactivity must not rearm.
+        paging_feed(0, 5000, false);
+        CHECK(sm.view.toneout_alerted);
+        CHECK(!hw.audio);
+
+        // Returning carrier restarts the inactivity timer.
+        paging_feed(1200.0, 1000, true);
+        CHECK(sm.view.toneout_alerted);
+        CHECK(hw.audio);
+
+        paging_feed(0, 9975, false);
+        CHECK(sm.view.toneout_alerted);
+
+        paging_feed(0, 100, false);
+        CHECK(!sm.view.toneout_alerted);
+        CHECK(!hw.audio);
+        CHECK(sm.view.toneout_running);
+
+        // PTT must never transmit on a paging channel.
+        int tx_before = hw.tx_calls;
+        req(RREQ_PTT, 1);
+        poll_for(100);
+        req(RREQ_PTT, 0);
+        CHECK(hw.tx_calls == tx_before);
+        CHECK(sm.view.state != RS_TX);
+
+        // Leaving the paging channel releases audio capture.
+        req(RREQ_ZONE_POS, 0);
+        poll_for(100);
+        CHECK(sm.view.channel_number == 1);
+        CHECK(!paging_capture);
+        CHECK(!sm.view.toneout_running);
+        CHECK(!sm.view.toneout_alerted);
+        CHECK(paging_stops > 0);
+
+        // Failed capture must remain safely muted.
+        paging_capture_fail = true;
+        req(RREQ_ZONE_POS, 1);
+        poll_for(100);
+
+        CHECK(sm.view.channel_number == 2);
+        CHECK(!sm.view.toneout_running);
+        CHECK(!paging_capture);
+
+        paging_feed(600.5, 1000, true);
+        paging_feed(900.7, 1000, true);
+        CHECK(!sm.view.toneout_alerted);
+        CHECK(!hw.audio);
+
+        paging_capture_fail = false;
+        req(RREQ_ZONE_POS, 0);
+        poll_for(100);
+
+        // Normal FM reception must still work.
+        rx_signal(10, true);
+        poll_for(100);
+        CHECK(hw.audio);
+
+        kv_t3_clear();
+        setup_codeplug();
+}
+#endif
 
 static void test_startup(void)
 {
@@ -11985,6 +12223,9 @@ int main(void)
 {
 	test_tx_limit_op();
 	test_startup();
+#if CONFIG_TONE_OUT
+        test_toneout();
+#endif
 #if CONFIG_SATELLITE_TLE
 	test_satellite_override();
 #if CONFIG_FM_TX_TONES

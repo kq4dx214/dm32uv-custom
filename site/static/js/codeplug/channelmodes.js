@@ -167,6 +167,15 @@ export function decodeModes(m, b) {
 // The base record's fields for channel c: the safe stand-in (DMR, receive only) unless the tag says the base stands
 // on its own; a kind without frequencies of its own takes its system's first control channel's
 export function standIn(m, c) {
+        if (c.kind === 6) return {
+                mode: "dmr",
+                rxOnly: true,
+                tagTx: false,
+                baseOwn: false,
+                system: null,
+                fallback: null,
+                txHz: c.rxHz
+        };
 	if (!c.kind || c.baseOwn) return {};
 	const out = { mode: "dmr", rxOnly: true };
 	const mod = kindRow(c.kind)?.module;

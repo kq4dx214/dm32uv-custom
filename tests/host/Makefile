@@ -405,6 +405,12 @@ radioCoreTestAprs: $(RCAPRS) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dm
                    $(CORE)/ui/ui_svc.h $(wildcard $(CORE)/aprs/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -o $@ $(RCAPRS) -lm
 
+TESTS += radioCoreTestToneout
+RCTONEOUT := $(RCAPRS) $(wildcard $(CORE)/toneout/*.c)
+
+radioCoreTestToneout: $(RCTONEOUT) $(wildcard $(CORE)/toneout/*.h) $(wildcard $(CORE)/radio/*.h)
+	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_TONE_OUT=1 -o $@ $(RCTONEOUT) -lm
+
 # The same with APRS over DMR only (CONFIG_APRS_AFSK=0): the engine and the DMR backend, nothing of AX.25 compiled
 TESTS   += radioCoreTestAprsDmr
 RCAPRSD := $(RCORE) $(CORE)/aprs/aprs.c $(CORE)/aprs/aprs_dmr.c $(CORE)/aprs/aprs_host.c $(CORE)/aprs/aprs_fmt.c \
@@ -529,10 +535,11 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ boardBandTest.c
 
 run: run-core
-run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25T radioCoreTestNxdn radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest quadratureTest serialmicTest miclevelTest resampleTest \
+run-core: radioCoreTest radioCoreTestToneout radioCoreTestNoVfoDmr radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25T radioCoreTestNxdn radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest quadratureTest serialmicTest miclevelTest resampleTest \
           rx2LinkTest keyassignTest volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest
 	./aprsRadioTest
 	./radioCoreTest
+	./radioCoreTestToneout
 	./radioCoreTestNoVfoDmr
 	./radioCoreTestNoAm
 	./radioCoreTestP25
@@ -700,6 +707,27 @@ run-subaudio: subaudioTest subaudioDspTest
 	./subaudioDspTest
 .PHONY: run-subaudio
 
+# DX25 two-tone paging decoder
+TESTS += toneoutTest
+
+toneoutTest: toneoutTest.c $(CORE)/toneout/toneout.c $(CORE)/toneout/toneout.h
+	$(CC) $(CFLAGS) -I$(CORE)/toneout -Wshadow -o $@ toneoutTest.c $(CORE)/toneout/toneout.c -lm
+
+run: run-toneout
+run-toneout: toneoutTest
+	./toneoutTest
+.PHONY: run-toneout
+
+TESTS += toneoutConfigTest
+
+toneoutConfigTest: toneoutConfigTest.c $(CORE)/toneout/toneout_config.c $(CORE)/toneout/toneout_config.h
+	$(CC) $(CFLAGS) -I$(CORE)/toneout -Wshadow -o $@ toneoutConfigTest.c $(CORE)/toneout/toneout_config.c
+
+run: run-toneout-config
+run-toneout-config: toneoutConfigTest
+	./toneoutConfigTest
+.PHONY: run-toneout-config
+
 # The language tables and the text keys (tr_keys.h), as the firmware build makes them (tools/i18n.py)
 LANG_H := out/gen/lang_tables.h
 ifneq ($(filter i18n-failed,$(shell python3 $(ROOT)/tools/i18n.py --gen $(LANG_H) || echo i18n-failed)),)
@@ -758,6 +786,11 @@ UIDEPS  := $(UIAPP) $(ABOUT_H) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/ui/fo
 TESTS   += uiFlowTest uiFlowTestNoColor uiSim
 TESTS   += uiFlowTestSatellite
 
+TESTS += uiFlowTestToneout
+
+uiFlowTestToneout: uiFlowTest.c $(UIDEPS) $(CORE)/toneout/toneout_config.c
+	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_TONE_OUT=1 -o $@ uiFlowTest.c $(UIAPP) $(CORE)/toneout/toneout_config.c -lz
+
 uiFlowTest: uiFlowTest.c $(UIDEPS)
 	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -o $@ uiFlowTest.c $(UIAPP) -lz
 
@@ -815,7 +848,7 @@ ui-sheets: uiSim
 	UI_GALLERY_COLORS="$(UI_GALLERY_COLORS)" ./uiSim --sheets out/sheets $(GEOM)
 
 run: run-ui
-run-ui: gfxTest gfxTestZh gfxFbEdgeTest i18nTest i18nTestNoLang i18nTestDefault uiFlowTest uiFlowTestNoColor uiFlowTestSatellite uiSim beepReel
+run-ui: gfxTest gfxTestZh gfxFbEdgeTest i18nTest i18nTestNoLang i18nTestDefault uiFlowTest uiFlowTestNoColor uiFlowTestSatellite uiSim beepReel uiFlowTestToneout
 	./gfxTest
 	./gfxTestZh
 	./gfxFbEdgeTest
@@ -823,6 +856,7 @@ run-ui: gfxTest gfxTestZh gfxFbEdgeTest i18nTest i18nTestNoLang i18nTestDefault 
 	./i18nTestNoLang
 	./i18nTestDefault
 	./uiFlowTest
+	./uiFlowTestToneout
 	./uiFlowTestNoColor
 	./uiFlowTestSatellite
 	./uiSim --layout
@@ -1647,6 +1681,19 @@ run-zedit: zoneEditTest
 	./zoneEditTest
 .PHONY: run-zedit
 
+ZEDIT_TONEOUT := $(ZEDIT) $(CORE)/toneout/toneout_config.c $(CORE)/toneout/toneout_codeplug.c
+
+TESTS += zoneEditTestToneout
+
+zoneEditTestToneout: zoneEditTest.c $(ZEDIT_TONEOUT)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -DCONFIG_TONE_OUT=1 -o $@ zoneEditTest.c $(ZEDIT_TONEOUT)
+
+run: run-zedit-toneout
+run-zedit-toneout: zoneEditTestToneout
+	./zoneEditTestToneout
+
+.PHONY: run-zedit-toneout
+
 # Zone sharing's codeplug side: import (band limits, receive only, contacts by ID, update, undo; new zones through the
 # zone write layer) and export
 ZIMPORT := $(CORE)/codeplug/zone_import.c $(CORE)/codeplug/codeplug_talk.c $(CORE)/dmr/zoneShare.c $(ZEDIT)
@@ -1988,3 +2035,18 @@ run: run-hrc-pcm
 run-hrc-pcm: hrc7000PcmTest
 	./hrc7000PcmTest
 .PHONY: run-hrc-pcm
+
+codeplugTagTest: $(wildcard $(CORE)/toneout/*.c $(CORE)/toneout/*.h)
+
+# DX25 two-tone paging runtime
+TESTS += toneoutRuntimeTest
+
+TONEOUT_RUNTIME_SRC := $(CORE)/toneout/toneout.c $(CORE)/toneout/toneout_config.c $(CORE)/toneout/toneout_runtime.c
+
+toneoutRuntimeTest: toneoutRuntimeTest.c $(TONEOUT_RUNTIME_SRC) $(wildcard $(CORE)/toneout/*.h) $(ROOT)/hal/hal_afsk.h
+	$(CC) $(CFLAGS) -I$(CORE)/toneout -I$(ROOT)/hal -Wshadow -o $@ toneoutRuntimeTest.c $(TONEOUT_RUNTIME_SRC) -lm
+
+run: run-toneout-runtime
+run-toneout-runtime: toneoutRuntimeTest
+	./toneoutRuntimeTest
+.PHONY: run-toneout-runtime

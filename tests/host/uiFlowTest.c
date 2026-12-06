@@ -215,28 +215,36 @@ static const flow_t flows[] = {
 	  "writes=1 toast=Saved_as_channel_41", 1, true },
 	{ "P25 new from current, saved", "dlmode:p25", "ok 5 up up up ok long:ok", "writes=1 toast=Saved_as_channel_41",
 	  7, true },
+#if CONFIG_TONE_OUT
+#define CE_PAGING_STEP " ok"
+#define CE_PAGING_PRESS 1
+#else
+#define CE_PAGING_STEP ""
+#define CE_PAGING_PRESS 0
+#endif
+
 	// Mode on a P25 channel makes it a plain FM one
-	{ "P25 channel's mode to FM", "dlmode:p25 ok 5 up up up ok down down", "ok", "shows=FM hides=NAC", 1,
+	{ "P25 channel's mode to FM", "dlmode:p25 ok 5 up up up ok down down" CE_PAGING_STEP, "ok", "shows=FM hides=NAC", 1,
 	  false },
 	// A slip on Mode is taken back by stepping on: FM, DMR, then P25 again with its NAC
-	{ "P25 channel's mode: back to P25", "dlmode:p25 ok 5 up up up ok down down", "ok ok ok",
+	{ "P25 channel's mode: back to P25", "dlmode:p25 ok 5 up up up ok down down" CE_PAGING_STEP, "ok ok ok",
 	  "focus=Mode shows=P25 shows=NAC shows=293", 3, false },
 	// A stored P25 channel: the same steps leave nothing to save
-	{ "stored P25 channel: Mode steps back to P25", "chkind:3,p25 ok 5 ok down down", "ok ok ok long:ok",
+	{ "stored P25 channel: Mode steps back to P25", "chkind:3,p25 ok 5 ok down down" CE_PAGING_STEP, "ok ok ok long:ok",
 	  "focus=Mode shows=P25 shows=NAC toast=No_changes_to_save", 4, false },
-	{ "stored P25 channel made DMR: a change", "chkind:3,p25 ok 5 ok down down ok ok", "back",
+	{ "stored P25 channel made DMR: a change", "chkind:3,p25 ok 5 ok down down" CE_PAGING_STEP " ok ok", "back",
 	  "screen=discard shows=Discard_the_changes", 1, false },
 	// Saving it as FM takes its P25 settings away: asked first, keep editing the default
-	{ "stored P25 channel as FM: Save asks", "chkind:3,p25 ok 5 ok down down ok", "long:ok",
+	{ "stored P25 channel as FM: Save asks", "chkind:3,p25 ok 5 ok down down" CE_PAGING_STEP " ok", "long:ok",
 	  "screen=discard shows=Save_as_FM? shows=P25_settings_will_be shows=removed shows=Yes,_save focus=No,_keep_editing writes=0", 1, false },
-	{ "stored P25 channel as FM: keep editing", "chkind:3,p25 ok 5 ok down down ok long:ok", "ok",
+	{ "stored P25 channel as FM: keep editing", "chkind:3,p25 ok 5 ok down down" CE_PAGING_STEP " ok long:ok", "ok",
 	  "screen=channel focus=Mode shows=FM", 1, false },
-	{ "stored P25 channel as FM: Back keeps editing", "chkind:3,p25 ok 5 ok down down ok long:ok", "back",
+	{ "stored P25 channel as FM: Back keeps editing", "chkind:3,p25 ok 5 ok down down" CE_PAGING_STEP " ok long:ok", "back",
 	  "screen=channel focus=Mode shows=FM", 1, false },
-	{ "stored P25 channel as FM: yes saves", "chkind:3,p25 ok 5 ok down down ok long:ok", "down ok",
+	{ "stored P25 channel as FM: yes saves", "chkind:3,p25 ok 5 ok down down" CE_PAGING_STEP " ok long:ok", "down ok",
 	  "screen=channel writes=1 toast=Saved_channel_3 shows=FM hides=NAC", 2, true },
 	// Save as new channel takes nothing from the stored one: not asked
-	{ "stored P25 channel as FM: a new channel isn't asked", "chkind:3,p25 ok 5 ok down down ok", "up up up ok",
+	{ "stored P25 channel as FM: a new channel isn't asked", "chkind:3,p25 ok 5 ok down down" CE_PAGING_STEP " ok", "up up up ok",
 	  "screen=channel writes=1 toast=Saved_as_channel_41", 4, true },
 #if CONFIG_NXDN
 	// The same from NXDN: its RAN and rate, no color code or timeslot; an ID past NXDN's range is refused
@@ -249,9 +257,9 @@ static const flow_t flows[] = {
 	  "ok 7 0 0 0 0 ok", "toast=NXDN_IDs_go_up_to_65519", 7, false },
 	{ "NXDN RAN: saved with the channel", "dlmode:nxdn ok 5 up up up ok down down down ok 1 7 ok", "long:ok",
 	  "writes=1 toast=Saved_as_channel_41", 1, true },
-	{ "NXDN channel's mode: back to NXDN", "dlmode:nxdn ok 5 up up up ok down down", "ok ok ok",
+	{ "NXDN channel's mode: back to NXDN", "dlmode:nxdn ok 5 up up up ok down down" CE_PAGING_STEP, "ok ok ok",
 	  "focus=Mode shows=NXDN shows=RAN", 3, false },
-	{ "stored NXDN channel as FM: Save asks", "chkind:3,nxdn ok 5 ok down down ok", "long:ok",
+	{ "stored NXDN channel as FM: Save asks", "chkind:3,nxdn ok 5 ok down down" CE_PAGING_STEP " ok", "long:ok",
 	  "screen=discard shows=Save_as_FM? shows=NXDN_settings_will_be shows=removed writes=0", 1, false },
 	// Where the radio runs P25 and NXDN, Mode steps through every mode: DMR, P25 with the default NAC, NXDN with
 	// RAN 1 at 9600, FM, and DMR again with nothing to save
@@ -259,11 +267,11 @@ static const flow_t flows[] = {
 	  false },
 	{ "E Mode: P25 to NXDN", "p25 nxdn ok 5 ok down down", "ok ok", "focus=Mode shows=NXDN shows=RAN shows=9600",
 	  2, false },
-	{ "E Mode: NXDN to FM", "p25 nxdn ok 5 ok down down", "ok ok ok", "focus=Mode shows=FM hides=RAN hides=NAC", 3,
+	{ "E Mode: NXDN to FM", "p25 nxdn ok 5 ok down down" CE_PAGING_STEP, "ok ok ok", "focus=Mode shows=FM hides=RAN hides=NAC", 3,
 	  false },
-	{ "E Mode: round to DMR, nothing to save", "p25 nxdn ok 5 ok down down", "ok ok ok ok long:ok",
+	{ "E Mode: round to DMR, nothing to save", "p25 nxdn ok 5 ok down down" CE_PAGING_STEP, "ok ok ok ok long:ok",
 	  "focus=Mode shows=DMR toast=No_changes_to_save writes=0", 5, false },
-	{ "E Mode: no NXDN where the radio doesn't run it", "p25 ok 5 ok down down", "ok ok", "focus=Mode shows=FM", 2,
+	{ "E Mode: no NXDN where the radio doesn't run it", "p25 ok 5 ok down down" CE_PAGING_STEP, "ok ok", "focus=Mode shows=FM", 2,
 	  false },
 	// A channel made P25 or NXDN on the radio is saved as one, its NAC or RAN with it
 	{ "E Mode: DMR channel saved as P25", "p25 nxdn ok 5 ok down down ok", "long:ok",
@@ -705,6 +713,81 @@ static const flow_t flows[] = {
 	// The contact is whom PTT calls: an RX only channel saves without one (row 6 is RX only, the contact row stays 9)
 	{ "E DMR RX only saves without a TX contact", "ok 5 ok down down down down down down", "ok down down down ok up ok long:ok",
 	  "toast=Saved_channel_3 writes=1", 8, true },
+#if CONFIG_TONE_OUT
+  { "Tone-Out: program Tone A",
+    "ok 5 ok down down ok down down down down",
+    "ok 6 0 0 5 ok",
+    "focus=Tone_A shows=600.5 writes=0", 6, false },
+  { "Tone-Out: program Tone B",
+    "ok 5 ok down down ok down down down down down",
+    "ok 9 0 0 7 ok",
+    "focus=Tone_B shows=900.7 writes=0", 6, false },
+  { "Tone-Out: program rearm delay",
+    "ok 5 ok down down ok down down down down down down",
+    "ok 2 0 ok",
+    "focus=Rearm_delay shows=20 writes=0", 4, false },
+  { "Tone-Out: reject low tone",
+    "ok 5 ok down down ok down down down down",
+    "ok 1 0 0 0 ok",
+    "toast=Tone:_250.0_to_3000.0_Hz writes=0", 6, false },
+  { "Tone-Out: reject high tone",
+    "ok 5 ok down down ok down down down down",
+    "ok 3 1 0 0 0 ok",
+    "toast=Tone:_250.0_to_3000.0_Hz writes=0", 7, false },
+  { "Tone-Out: reject zero rearm",
+    "ok 5 ok down down ok down down down down down down",
+    "ok 0 ok",
+    "toast=Rearm:_1_to_120_sec writes=0", 3, false },
+  { "Tone-Out: reject excessive rearm",
+    "ok 5 ok down down ok down down down down down down",
+    "ok 1 2 1 ok",
+    "toast=Rearm:_1_to_120_sec writes=0", 5, false },
+  { "Tone-Out: save programmed paging channel",
+    "ok 5 ok down down ok down down down down ok 6 0 0 5 ok down ok 9 0 0 7 ok down ok 2 0 ok",
+    "long:ok",
+    "screen=channel toast=Saved_channel_3 writes=1", 1, true },
+  { "Tone-Out: reopen saved Tone A",
+    "ok 5 ok down down ok down down down down ok 6 0 0 5 ok down ok 9 0 0 7 ok down ok 2 0 ok long:ok back back back",
+    "ok 5 ok down down down down down down",
+    "screen=channel focus=Tone_A shows=600.5", 9, false },
+  { "Tone-Out: reopen saved Tone B",
+    "ok 5 ok down down ok down down down down ok 6 0 0 5 ok down ok 9 0 0 7 ok down ok 2 0 ok long:ok back back back",
+    "ok 5 ok down down down down down down down",
+    "screen=channel focus=Tone_B shows=900.7", 10, false },
+  { "Tone-Out: reopen saved rearm",
+    "ok 5 ok down down ok down down down down ok 6 0 0 5 ok down ok 9 0 0 7 ok down ok 2 0 ok long:ok back back back",
+    "ok 5 ok down down down down down down down down",
+    "screen=channel focus=Rearm_delay shows=20", 11, false },
+  { "Tone-Out: RX only cannot be disabled",
+    "ok 5 ok down down ok down down",
+    "ok",
+    "focus=RX_only toast=Tone-Out_is_RX_only writes=0", 1, false },
+  { "Tone-Out: transmit frequency hidden",
+    "ok 5 ok down down ok",
+    "",
+    "screen=channel hides=TX_frequency writes=0", 0, false },
+  { "Tone-Out: edited tone survives mode cycle",
+    "ok 5 ok down down ok down down down down ok 6 0 0 5 ok up up up up",
+    "ok ok ok down down down down",
+    "focus=Tone_A shows=600.5 writes=0", 7, false },
+  { "Tone-Out: ordinary DMR settings restored",
+    "ok 5 ok down down",
+    "ok ok ok long:ok",
+    "focus=Mode shows=DMR toast=No_changes_to_save writes=0", 4, false },
+  { "Tone-Out: select paging mode",
+    "ok 5 ok down down", "ok",
+    "screen=channel focus=Mode shows=Tone-Out writes=0", 1, false },
+  { "Tone-Out: default Tone A",
+    "ok 5 ok down down ok", "down down down down",
+    "focus=Tone_A shows=600.0 writes=0", 4, false },
+  { "Tone-Out: default Tone B",
+    "ok 5 ok down down ok", "down down down down down",
+    "focus=Tone_B shows=900.0 writes=0", 5, false },
+  { "Tone-Out: default automatic rearm",
+    "ok 5 ok down down ok", "down down down down down down",
+    "focus=Rearm_delay shows=10 writes=0", 6, false },
+#endif
+
 	// A radio with no transmit band ("rxonly") keeps a DMR channel that is RX only, as any radio does in a receive-only
 	// band. Channel 3 is DMR on 453.625, its RX only row is 6
 	{ "E no transmit band: DMR needs RX only", "rxonly ok 5 ok", "long:ok down down down down down down",
@@ -713,19 +796,19 @@ static const flow_t flows[] = {
 	  "toast=Saved_channel_3 writes=1", 2, true },
 	{ "E no transmit band: new RX keeps DMR, RX only", "rxonly ok 5 ok down down down", "ok 4 4 6 0 0 0 ok long:ok",
 	  "toast=Saved_channel_3 writes=1 hides=FM shows=446.000", 9, true },
-	{ "E no transmit band: DMR after the new RX", "rxonly ok 5 ok down down ok down", "ok 1 4 6 5 2 0 ok up ok long:ok",
+	{ "E no transmit band: DMR after the new RX", "rxonly ok 5 ok down down" CE_PAGING_STEP " ok down", "ok 1 4 6 5 2 0 ok up ok long:ok",
 	  "toast=Saved_channel_3 writes=1 hides=FM shows=146.520", 11, true },
 	{ "E a name to save", "ok 5 ok ok quick quick quick quick quick quick quick quick quick quick", "ok long:ok",
 	  "toast=Give_it_a_name writes=0", 2, false },
 	{ "E nothing changed to save", "ok 5 ok", "long:ok", "toast=No_changes writes=0", 1, false },
-	{ "E go to it asks for a save first", "ok 5 ok down down ok", "up up up up up" CE_SHARE_UP " ok",
+	{ "E go to it asks for a save first", "ok 5 ok down down" CE_PAGING_STEP " ok", "up up up up up" CE_SHARE_UP " ok",
 	  "toast=Save_first screen=channel",
 	  6 + CE_SHARE_PRESS, false },
 #if CONFIG_ZONE_SHARE
-	{ "E share asks for a save first", "ok 5 ok down down ok", "up up up up up ok",
+	{ "E share asks for a save first", "ok 5 ok down down" CE_PAGING_STEP " ok", "up up up up up ok",
 	  "toast=Save_first screen=channel zs_sends=0", 6, false },
 #endif
-	{ "E saved: Back leaves without asking", "ok 5 ok down down ok", "long:ok back", "screen=channels writes=1", 2,
+	{ "E saved: Back leaves without asking", "ok 5 ok down down" CE_PAGING_STEP " ok", "long:ok back", "screen=channels writes=1", 2,
 	  true },
 	{ "E save as new takes the next free number", "ok 5 ok up ok", "ok", "toast=Saved_as_channel_42 writes=2", 1, true },
 	{ "E the new channel is in the list", "ok 5 up up up ok long:ok", "back up", "focus=41_COUNTY_DMR_2", 2, true },
@@ -1842,7 +1925,7 @@ static void about_checks(void)
 				dmr, checking);
 			fails++;
 		}
-		// Verify DX25 branding, project credits, upstream attribution
+		// Verify DX25 branding, project credits, absence of upstream branding
 		// and the final codec line in every built language.
 		for (uint8_t l = 0; l < lang_count(); l++) {
 			if (!lang_built(l))
@@ -1861,8 +1944,8 @@ static void about_checks(void)
 					sim_run("down", err, sizeof err);
 				}
 			}
-			if (!brand || !team || !call || !upstream || !last) {
-				printf("FAIL about [%s %s]: DX25 %d, team %d, callsign %d, upstream %d, codec %d\n",
+			if (!brand || !team || !call || upstream || !last) {
+				printf("FAIL about [%s %s]: DX25 %d, team %d, callsign %d, unwanted upstream branding %d, codec %d\n",
 					gn, lang_code(l), brand, team, call, upstream, last);
 				fails++;
 			}

@@ -13,6 +13,10 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "codeplug/codeplug.h"
+#include "config.h"
+#if CONFIG_TONE_OUT
+#include "toneout/toneout_config.h"
+#endif
 
 typedef enum {
 	ZONE_EDIT_OK = 0,
@@ -69,6 +73,9 @@ typedef struct {
 	char name[CODEPLUG_NAME_LEN + 1];	// RENAME, NEW
 	uint16_t from;		// ADD_NEW: the channel ch is a copy of (a channel of a kind takes its tag), 0 = none
 	channel_t ch;		// ADD_NEW
+#if CONFIG_TONE_OUT
+        toneout_config_t toneout;
+#endif
 } zone_op_t;
 
 // Run op. *index (may be NULL): COPY and NEW, the new zone's index; others, op->zone

@@ -14,6 +14,9 @@
 #include "radio/radio_cwid.h"
 #include "radio/beep.h"	// beep_seg_t
 #include "radio/sigtone.h"	// SIG_STEPS
+#if CONFIG_TONE_OUT
+#include "toneout/toneout_runtime.h"
+#endif
 #if CONFIG_APRS
 #include "aprs/aprs.h"
 #endif
@@ -609,6 +612,9 @@ typedef struct {
 	uint32_t aprs_listen_ms;	// start of the wait for a clear channel
 	uint32_t aprs_rand;		// p-persistence
 	aprs_rf_job_t aprs_job;
+#endif
+#if CONFIG_TONE_OUT
+    toneout_runtime_t toneout;
 #endif
 	bool tx_no_ptt;		// on the air without PTT (a DMR data burst list): not the user's transmission, no "after PTT"
 #if CONFIG_SATELLITE_TLE

@@ -126,6 +126,9 @@ endif
 ifeq ($(CONFIG_NXDN),y)
 CORE_DIRS += core/nxdn
 endif
+ifeq ($(CONFIG_TONE_OUT),y)
+CORE_DIRS += core/toneout
+endif
 ifeq ($(CONFIG_DSTAR),y)
 CORE_DIRS += core/dstar
 endif

@@ -102,6 +102,9 @@ bool ui_svc_save_channel(void);
 // codeplug storage in this build
 void ui_svc_next_aes_key(channel_t *ch);
 bool ui_svc_write_channel(uint16_t number, const channel_t *ch, uint16_t from);
+#if CONFIG_TONE_OUT
+bool ui_svc_write_channel_toneout(uint16_t number, const channel_t *ch, const toneout_config_t *cfg);
+#endif
 #if CONFIG_P25 || CONFIG_NXDN
 // A P25 or NXDN channel's own settings, its tag's parameter block (p25-codeplug.md 2, nxdn-codeplug.md 2)
 typedef union {

@@ -153,6 +153,11 @@ def main(argv=None):
     mf.verify(man, whole, board.id)
 
     os.makedirs(args.out, exist_ok=True)
+    for notice in ("LICENSE", "AUTHORS"):
+        with open(os.path.join(ROOT, notice), "rb") as f:
+            notice_data = f.read()
+        with open(os.path.join(args.out, notice), "wb") as f:
+            f.write(notice_data)
     text = mf.dumps(man)
     with open(os.path.join(args.out, bin_name), "wb") as f:
         f.write(whole)

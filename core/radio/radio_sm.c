@@ -7,6 +7,9 @@
 #include <string.h>
 #include "board.h"
 #include "radio/radio_sm.h"
+#if CONFIG_TONE_OUT
+#include "toneout/toneout_codeplug.h"
+#endif
 #include "radio/tones.h"
 #include "settings/settings.h"
 #include "config.h"
@@ -720,6 +723,10 @@ static bool parked(const channel_t *ch)
 	if (!codeplug_kind_built(ch->kind)) {
 		return true;
 	}
+#if CONFIG_TONE_OUT
+    if (ch->kind == CODEPLUG_KIND_TONE_OUT)
+        return ch->mode != RADIO_MODE_FM || !ch->rx_only;
+#endif
 	if (ch->kind == CODEPLUG_KIND_DMR_AES)
 		return ch->mode != RADIO_MODE_DMR;
 	return ch->kind != CODEPLUG_KIND_DMR_TRUNK && ch->mode != RADIO_MODE_P25 && ch->mode != RADIO_MODE_NXDN;
@@ -731,6 +738,19 @@ static bool channel_read(uint16_t number, channel_t *ch)
 	if (!codeplug_channel(number, ch)) {
 		return false;
 	}
+#if CONFIG_TONE_OUT
+        if (ch->kind == CODEPLUG_KIND_TONE_OUT) {
+                toneout_config_t cfg;
+                if (toneout_codeplug_read(number, ch, &cfg)) {
+                        ch->mode = RADIO_MODE_FM;
+                        ch->rx_only = true;
+                        ch->tx_hz = ch->rx_hz;
+                        ch->rx_tone = (subtone_t){ TONE_NONE, 0 };
+                        ch->tx_tone = (subtone_t){ TONE_NONE, 0 };
+                }
+                return true;
+        }
+#endif
 #if CONFIG_P25
 	radio_p25_take(ch);
 #endif
@@ -745,6 +765,10 @@ static bool channel_read(uint16_t number, channel_t *ch)
 // (core/dmr/ambe routes the speaker itself); the green LED shows a call being played
 static void outputs(radio_sm_t *sm)
 {
+#if CONFIG_TONE_OUT
+        sm->view.toneout_running = sm->toneout.running;
+        sm->view.toneout_alerted = sm->toneout.alerted;
+#endif
 	bool tx = sm->view.state == RS_TX;
 	bool fm = sm->view.ch.mode == RADIO_MODE_FM && !sm->hotspot && !parked(&sm->view.ch);
 	bool open = !tx && fm && (sm->view.monitor || sm->view.state == RS_RX || (sm->view.state == RS_TX_DENIED && sm->deny_rx));
@@ -796,13 +820,19 @@ static void outputs(radio_sm_t *sm)
 	}
 #endif
 	bool spk = open && !bcast;
+#if CONFIG_TONE_OUT
+    if (sm->view.ch.kind == CODEPLUG_KIND_TONE_OUT)
+        spk = spk && sm->toneout.running && sm->toneout.alerted;
+#endif
 	bool muted = false;
 #if CONFIG_APRS_RX
 	// APRS > Mute APRS audio: on the APRS frequency the speaker stays silent, the LED and the decoder go on. Monitor
 	// (the squelch held open) still plays it, to listen on purpose. A board with speaker_mute keeps the receive audio
 	// path open for its decoder; otherwise the path closes. The board's mute follows the frequency, not the squelch, so
 	// the amplifier never opens for a moment when the squelch closes, before audio(false)
-	bool on_aprs = !sm->view.monitor && fm && sm->view.ch.rx_hz == aprs_mute_hz();
+	bool on_aprs = !sm->view.monitor && fm &&
+                   sm->view.ch.kind != CODEPLUG_KIND_TONE_OUT &&
+                   sm->view.ch.rx_hz == aprs_mute_hz();
 	muted = spk && on_aprs;
 	if (board.radio->speaker_mute != NULL) {
 		if (sm->speaker_mute_out != (int8_t)on_aprs) {
@@ -947,6 +977,9 @@ static void satellite_apply_pending(radio_sm_t *sm, uint32_t now_ms);
 
 static void tune(radio_sm_t *sm, uint32_t now_ms)
 {
+#if CONFIG_TONE_OUT
+        toneout_runtime_stop(&sm->toneout);
+#endif
 	#if CONFIG_SATELLITE_TLE
 	if ((sm->satellite_session || (sm->satellite_pending && sm->satellite_restore_config_pending)) &&
 	    !satellite_same_channel(sm)) {
@@ -966,7 +999,10 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 	// Off the APRS frequency (or out of FM): APRS lets go of the FM receive audio before the board changes mode. A
 	// P25, NXDN or YSF engine can't start while it holds it (HR_C7000: air_take), and nothing retries the start until
 	// the next tune: the channel was left with no engine, and PTT refused ("NO TX") until a retune or power cycle
-	if (aprs_rx_listening() && !(sm->view.ch.mode == RADIO_MODE_FM && sm->view.ch.rx_hz == aprs_rx_freq())) {
+	if (aprs_rx_listening() &&
+            (sm->view.ch.kind == CODEPLUG_KIND_TONE_OUT ||
+             !(sm->view.ch.mode == RADIO_MODE_FM &&
+               sm->view.ch.rx_hz == aprs_rx_freq()))) {
 		aprs_rx_release();
 	}
 #endif
@@ -1028,6 +1064,24 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 	if (air) {
 		air_begin(sm);
 	}
+#endif
+#if CONFIG_TONE_OUT
+        if (sm->view.ch.kind == CODEPLUG_KIND_TONE_OUT &&
+            sm->view.ch.mode == RADIO_MODE_FM &&
+            sm->view.ch.rx_only &&
+            !sm->view.vfo &&
+            !sm->view.am &&
+            !sm->view.bcast &&
+            !radio_listen_band(sm->view.ch.rx_hz) &&
+            !parked(&sm->view.ch)) {
+                channel_t stored;
+                toneout_config_t cfg;
+                if (codeplug_channel(sm->view.channel_number, &stored) &&
+                    stored.rx_hz == sm->view.ch.rx_hz &&
+                    toneout_codeplug_read(sm->view.channel_number, &stored, &cfg)) {
+                        toneout_runtime_start(&sm->toneout, &cfg, board.afsk);
+                }
+        }
 #endif
 	outputs(sm);
 	changed(sm);
@@ -1537,6 +1591,8 @@ static bool tx_held(const radio_sm_t *sm)
 
 static bool key_tx(const radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 {
+        if (sm->view.ch.kind == CODEPLUG_KIND_TONE_OUT)
+                return false;
 	if (tx_held(sm)) {
 		return false;
 	}
@@ -1549,6 +1605,8 @@ static bool key_tx(const radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t pow
 
 static uint8_t tx_check(const radio_sm_t *sm)
 {
+        if (sm->view.ch.kind == CODEPLUG_KIND_TONE_OUT)
+                return TXDENY_RX_ONLY;
 	const channel_t *ch = &sm->view.ch;
 	// A trunked channel's frequencies are the system's: checked when it keys (p25t_tick, p25t_burst)
 	bool trunk = ch->kind == CODEPLUG_KIND_P25_TRUNK;
@@ -4601,7 +4659,8 @@ static void dmr_end(radio_sm_t *sm) { (void)sm; }
 static bool scan_listens(const channel_t *ch, uint16_t number)
 {
 	(void)number;
-	if (parked(ch) || codeplug_kind_trunked(ch->kind)) {
+	if (parked(ch) || codeplug_kind_trunked(ch->kind) ||
+            ch->kind == CODEPLUG_KIND_TONE_OUT) {
 		return false;
 	}
 #if CONFIG_NXDN
@@ -5078,6 +5137,8 @@ static void scan_config(const radio_sm_t *sm, uint8_t kind, scan_cfg_t *cfg)
 
 static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi_hz, uint32_t now_ms)
 {
+	if (sm->view.ch.kind == CODEPLUG_KIND_TONE_OUT)
+		return;
 	scan_t *sc = &sm->scan;
 	if (scan_on(sc)) {
 		scan_stop(sm, false, now_ms);
@@ -5141,6 +5202,8 @@ static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi
 // starts on the selected one
 static void dual_start(radio_sm_t *sm, const radio_dual_ref_t ref[2], uint8_t sel, uint32_t now_ms)
 {
+	if (sm->view.ch.kind == CODEPLUG_KIND_TONE_OUT)
+		return;
 	scan_t *sc = &sm->scan;
 	if (sel > 1 || dual_same(&ref[0], &ref[1]) || !dual_ok(sm, &ref[0]) || !dual_ok(sm, &ref[1])) {
 		return;
@@ -5924,6 +5987,10 @@ void radio_sm_shown_view(const radio_sm_t *sm, radio_view_t *v) { (void)sm; (voi
 
 static bool aprs_can_start(const radio_sm_t *sm)
 {
+#if CONFIG_TONE_OUT
+        if (sm->view.ch.kind == CODEPLUG_KIND_TONE_OUT)
+                return false;
+#endif
 	if (sm->aprs_phase != APRS_RF_OFF || sm->ptt || sm->hotspot || (sm->view.state != RS_IDLE && !(sm->view.state == RS_RX && bcast_listening(sm))) ||
 	    sm->view.monitor || sm->power_off_req || sm->set.tx_inhibit || sm->batt.level == BATT_CRITICAL || board.afsk == NULL ||
 	    board.afsk->tx_start == NULL) {
@@ -6131,7 +6198,13 @@ static void aprs_poll(radio_sm_t *sm, uint32_t now_ms)
 	r.can_rf = aprs_can_start(sm);
 	r.fm_rx = sm->aprs_phase == APRS_RF_OFF && sm->view.ch.mode == RADIO_MODE_FM && !sm->hotspot &&
 		  sm->view.state != RS_TX;
-	r.rx_hz = sm->view.ch.rx_hz;
+	#if CONFIG_TONE_OUT
+        if (sm->view.ch.kind == CODEPLUG_KIND_TONE_OUT) {
+                r.can_rf = false;
+                r.fm_rx = false;
+        }
+#endif
+        r.rx_hz = sm->view.ch.rx_hz;
 #endif
 #if CONFIG_DMR
 	r.on_dmr = sm->dmr_running && !sm->hotspot;
@@ -6921,6 +6994,9 @@ static void air_poll_tx(radio_sm_t *sm, uint32_t now_ms)
 
 static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 {
+        // A paging channel must remain listening even if PTT is pressed.
+        if (sm->view.ch.kind == CODEPLUG_KIND_TONE_OUT)
+                return;
 	if (sm->ptt) {
 		return;
 	}
@@ -9674,6 +9750,10 @@ static void battery_poll(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_BATTERY_SAVE
 static bool save_allowed(const radio_sm_t *sm, uint32_t now_ms)
 {
+#if CONFIG_TONE_OUT
+        if (sm->view.ch.kind == CODEPLUG_KIND_TONE_OUT)
+                return false;
+#endif
 	if (sm->set.rx_save == 0 || board.radio->rx_sleep == NULL || sm->view.ch.mode != RADIO_MODE_FM || sm->hotspot ||
 			sm->view.state != RS_IDLE || sm->view.monitor || sm->ptt || sm->view.ch.no_eco || sm->view.bcast) {
 		return false;
@@ -10116,6 +10196,10 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	// Open on carrier (noise below the level's threshold) and the RX tone, both; the monitor overrides (outputs())
 	follow_tone(sm, st.tone_ok);
 	uint8_t sq = sm->view.squelch;
+#if CONFIG_TONE_OUT
+        if (sm->view.ch.kind == CODEPLUG_KIND_TONE_OUT && sq == 0)
+                sq = RADIO_SQUELCH_DEFAULT;
+#endif
 	uint8_t open_below = radio_sm_squelch_open_below(sq);
 	bool listening = bcast_listening(sm);
 	bool opens = (listening || (sm->view.tone_ok && (sq == 0 || st.noise < open_below))) && !dual_peeking(sm) &&
@@ -10152,11 +10236,32 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		changed(sm);
 		// The channel is free again: the idle tone (a scan landing or a broadcast listen has none)
 		// (not within a second of our own transmission: the end tone just played and the squelch tail is not a call)
-		if (was_rx && !listening && sm->view.ch.mode == RADIO_MODE_FM && now_ms - sm->tx_end_ms > 1000u &&
+		if (was_rx && !listening &&
+                    sm->view.ch.kind != CODEPLUG_KIND_TONE_OUT &&
+                    sm->view.ch.mode == RADIO_MODE_FM && now_ms - sm->tx_end_ms > 1000u &&
 		    sig_local_on(sm, SIG_EV_IDLE)) {
 			sig_local(sm, SIG_EV_IDLE);
 		}
 	}
+#if CONFIG_TONE_OUT
+        if (sm->view.ch.kind == CODEPLUG_KIND_TONE_OUT &&
+            sm->toneout.running) {
+                bool was_alerted = sm->toneout.alerted;
+                bool carrier = st.noise <
+                        open_below + (sm->view.state == RS_RX ? RADIO_SQL_HYST_DB : 0);
+
+                bool alerted = toneout_runtime_poll(&sm->toneout,
+                                                   carrier, now_ms);
+
+                if (alerted && !was_alerted) {
+                        activity(sm, now_ms);
+                        beep(sm, BEEP_CALL_ALERT);
+                }
+
+                if (alerted != was_alerted)
+                        changed(sm);
+        }
+#endif
 #if CONFIG_SATELLITE_TLE
 	satellite_apply_pending(sm, now_ms);
 #endif

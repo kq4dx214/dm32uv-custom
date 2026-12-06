@@ -88,7 +88,7 @@ const recordField = (r, key) => !r.kind || !!kindMod(r)?.recordFields?.includes(
 // Frequencies of its own: a trunked kind's are its system's
 const ownFreqs = (r) => !r.kind || kindMod(r)?.ownFreqs !== false;
 // Receive only: for a channel of a kind, its tag's transmit allowed turned round (the record is receive only)
-const rxOnlyGet = (r) => (r.kind ? !r.tagTx : r.rxOnly);
+const rxOnlyGet = (r) => r.kind === 6 || (r.kind ? !r.tagTx : r.rxOnly);
 // The TX timeouts the record can hold: the radio's default, then 15 s steps to 3825 s (the imports round up to them)
 export function totOptions(t) {
 	const out = [[0, t("editor.tot.default")]];
@@ -96,7 +96,7 @@ export function totOptions(t) {
 	return out;
 }
 
-const rxOnlySet = (r, v) => (r.kind ? (r.tagTx = !v) : (r.rxOnly = !!v));
+const rxOnlySet = (r, v) => (r.kind ? (r.tagTx = r.kind === 6 ? false : !v) : (r.rxOnly = !!v));
 
 const tone = (t) => (r, k, v) => {
 	const s = parseTone(v);

@@ -8,6 +8,9 @@
 #include "board.h"
 #include "ui_nav.h"
 #include "ui_svc.h"
+#if CONFIG_TONE_OUT
+#include "toneout/toneout_codeplug.h"
+#endif
 #include "ui_svc_aprs.h"
 #include "ui_screens.h"
 #include "aprs/aprs_fmt.h"
@@ -1264,8 +1267,6 @@ static void chans_context(uint16_t i);
 
 static void chans_select(uint16_t i, bool hold)
 {
-	static char msg[CODEPLUG_NAME_LEN + 8];
-	static zone_t z;
 	if (hold && !ui_has_action(ACT_CONTEXT)) {
 		chans_context(i);	// few-key boards: long OK opens what CONTEXT would (information-architecture 7.5)
 		return;
@@ -1291,13 +1292,6 @@ static void chans_select(uint16_t i, bool hold)
 		radio_req_vfo(false);
 	radio_req_zone(zi);
 	ui_go_home();
-	if (codeplug_zone(zi, &z)) {
-		sbuf_t b;
-		sb_init(&b, msg, sizeof msg);
-		sb_str(&b, TR(ZONE_TOAST_ZONE, "Zone: "));
-		sb_str(&b, z.name);
-		ui_toast(msg);
-	}
 }
 
 static void chans_context(uint16_t i)
@@ -2621,9 +2615,14 @@ static const ui_scr_def_t chlist_screen = {
 
 enum { CE_NAME, CE_NUMBER, CE_MODE, CE_CODE, CE_RATE, CE_RX, CE_TX, CE_POWER, CE_RX_ONLY, CE_BW, CE_RX_TONE, CE_TX_TONE, CE_VOX,
        CE_BURST, CE_AES, CE_CC, CE_TS, CE_CONTACT, CE_LIST, CE_ID, CE_DMO, CE_BEEP, CE_ALIAS1, CE_ALIAS2, CE_TOT, CE_SCAN, CE_ECO,
-       CE_ZONES, CE_GO, CE_SHARE, CE_SAVE, CE_SAVE_NEW, CE_COUNT, CE_NONE = 0xFF };
+        CE_TONE_A, CE_TONE_B, CE_REARM,
+        CE_ZONES, CE_GO, CE_SHARE, CE_SAVE, CE_SAVE_NEW, CE_COUNT, CE_NONE = 0xFF };
 
-static channel_t ced_ch;		// what the screen shows (the working copy when editing)
+static channel_t ced_ch; // Working copy of the channel
+#if CONFIG_TONE_OUT
+static toneout_config_t ced_paging;
+static toneout_config_t ced_paging_orig;
+#endif
 static uint16_t ced_num;		// its number, 0 = no such channel
 #if CONFIG_CHANNEL_EDIT
 static uint16_t ced_src;		// the stored channel it was read from (a copy's source), 0 = none (the VFO)
@@ -2705,10 +2704,14 @@ static const struct { uint8_t off, len, bit; } ced_fields[CE_ZONES] = {
 // The Mode row's steps, in the order OK goes through them (channel-modes.md 2.4): the plain modes, the air modes, then
 // a kind of its own (a trunked channel). Each is offered where it can run; the step back to the one the channel was
 // opened with restores it as stored (its system, its NAC or RAN), so a slip never costs a channel its mode
-enum { CED_FM, CED_DMR, CED_P25, CED_NXDN, CED_KIND, CED_STEPS };
+enum { CED_FM, CED_DMR, CED_P25, CED_NXDN, CED_TONEOUT, CED_KIND, CED_STEPS };
 
 static uint8_t ced_step_of(const channel_t *ch)
 {
+#if CONFIG_TONE_OUT
+        if (ch->kind == CODEPLUG_KIND_TONE_OUT)
+                return CED_TONEOUT;
+#endif
 	if (ced_is_p25(ch))
 		return CED_P25;
 	if (ced_is_nxdn(ch))
@@ -2736,6 +2739,8 @@ static bool ced_step_ok(uint8_t s, bool listen)
 		return !listen && (orig || (!into && (feats() & UI_FEAT_P25) != 0));
 	case CED_NXDN:
 		return !listen && (orig || (!into && (feats() & UI_FEAT_NXDN) != 0));
+        case CED_TONEOUT:
+                return CONFIG_TONE_OUT && !listen;
 	default:
 		return !listen && orig;
 	}
@@ -2743,8 +2748,56 @@ static bool ced_step_ok(uint8_t s, bool listen)
 
 // c in step s: as stored for the step it was opened with, else plain FM or DMR, or a new P25 or NXDN channel with the
 // default settings (Save writes its tag)
+#if CONFIG_TONE_OUT
+static struct {
+        uint32_t tx_hz;
+        uint32_t rx_hz;
+        subtone_t rx_tone;
+        subtone_t tx_tone;
+        bool rx_only;
+        bool valid;
+} ced_before_paging;
+#endif
+
 static void ced_step_set(channel_t *c, uint8_t s)
 {
+#if CONFIG_TONE_OUT
+
+        if (c->kind == CODEPLUG_KIND_TONE_OUT &&
+            s != CED_TONEOUT && ced_before_paging.valid) {
+                c->rx_only = ced_before_paging.rx_only;
+                c->rx_tone = ced_before_paging.rx_tone;
+                c->tx_tone = ced_before_paging.tx_tone;
+                if (c->rx_hz == ced_before_paging.rx_hz)
+                        c->tx_hz = ced_before_paging.tx_hz;
+                else {
+                        c->tx_hz = c->rx_hz;
+                        c->rx_only = true;
+                }
+                ced_before_paging.valid = false;
+        }
+
+if (s == CED_TONEOUT) {
+                if (c->kind != CODEPLUG_KIND_TONE_OUT) {
+                        ced_before_paging.tx_hz = c->tx_hz;
+                        ced_before_paging.rx_hz = c->rx_hz;
+                        ced_before_paging.rx_tone = c->rx_tone;
+                        ced_before_paging.tx_tone = c->tx_tone;
+                        ced_before_paging.rx_only = c->rx_only;
+                        ced_before_paging.valid = true;
+                }
+                c->kind = CODEPLUG_KIND_TONE_OUT;
+                c->system = CODEPLUG_SYSTEM_NONE;
+                c->mode = RADIO_MODE_FM;
+                c->rx_only = true;
+                c->tx_hz = c->rx_hz;
+                c->rx_tone = (subtone_t){ TONE_NONE, 0 };
+                c->tx_tone = (subtone_t){ TONE_NONE, 0 };
+
+
+                return;
+        }
+#endif
 	if (s == ced_step_of(&ced_orig)) {
 		c->kind = ced_orig.kind;
 		c->system = ced_orig.system;
@@ -2800,6 +2853,18 @@ static bool ced_air_changed(uint8_t r)
 // Whether row r differs from what is stored (the dot), or for CE_COUNT, any row
 static bool ced_changed(uint8_t r)
 {
+        if (r == CE_TONE_A || r == CE_TONE_B || r == CE_REARM) {
+#if CONFIG_TONE_OUT
+                if (ced_ch.kind == CODEPLUG_KIND_TONE_OUT) {
+                        if (r == CE_TONE_A)
+                                return ced_paging.tone_a != ced_paging_orig.tone_a;
+                        if (r == CE_TONE_B)
+                                return ced_paging.tone_b != ced_paging_orig.tone_b;
+                        return ced_paging.rearm_seconds != ced_paging_orig.rearm_seconds;
+                }
+#endif
+                return false;
+        }
 	if (ced_new)
 		return r == CE_COUNT;
 	if (r == CE_COUNT) {
@@ -2921,9 +2986,10 @@ static void ced_air_read(uint16_t number, const channel_t *ch)
 
 static void ced_build(void)
 {
+        bool paging = CONFIG_TONE_OUT && ced_ch.kind == CODEPLUG_KIND_TONE_OUT;
 	bool listen = radio_listen_band(ced_ch.rx_hz);
 	bool p25 = ced_is_p25(&ced_ch), nxdn = ced_is_nxdn(&ced_ch), air = p25 || nxdn;
-	bool dmr = CONFIG_DMR && ced_ch.mode == RADIO_MODE_DMR && !listen && !air;
+	bool dmr = CONFIG_DMR && ced_ch.mode == RADIO_MODE_DMR && !listen && !air && !paging;
 	bool edit = CONFIG_CHANNEL_EDIT;
 	bool fresh = false, changed = false, into = false;
 #if CONFIG_CHANNEL_EDIT
@@ -2935,6 +3001,28 @@ static void ced_build(void)
 #endif
 	ced_n = 0;
 	for (uint8_t r = 0; r < CE_COUNT; r++) {
+                if (!paging && (r == CE_TONE_A || r == CE_TONE_B || r == CE_REARM))
+                        continue;
+                if (paging) {
+                        switch (r) {
+                        case CE_NAME:
+                        case CE_NUMBER:
+                        case CE_MODE:
+                        case CE_RX:
+                        case CE_RX_ONLY:
+                        case CE_BW:
+                        case CE_TONE_A:
+                        case CE_TONE_B:
+                        case CE_REARM:
+                        case CE_ZONES:
+                        case CE_GO:
+                        case CE_SAVE:
+                        case CE_SAVE_NEW:
+                                break;
+                        default:
+                                continue;
+                        }
+                }
 		if (r == CE_AES && (!CONFIG_DMR_AES || (!ced_keys_available && ced_ch.kind != CODEPLUG_KIND_DMR_AES) || !dmr || into || (ced_ch.kind && ced_ch.kind != CODEPLUG_KIND_DMR_AES)))
 			continue;
 		bool fm_only = r == CE_BW || r == CE_RX_TONE || r == CE_TX_TONE || r == CE_VOX || r == CE_BURST;
@@ -2962,10 +3050,41 @@ static void ced_build(void)
 	}
 }
 
+#if CONFIG_TONE_OUT
+static void ced_paging_read(uint16_t number)
+{
+        ced_paging = (toneout_config_t){
+                6000, 9000, TONEOUT_REARM_DEFAULT
+        };
+
+        if (number != 0) {
+                static channel_t stored;
+                if (codeplug_channel(number, &stored) &&
+                    stored.kind == CODEPLUG_KIND_TONE_OUT) {
+                        ced_paging = (toneout_config_t){ 0 };
+                        toneout_codeplug_read(number, &stored, &ced_paging);
+                }
+        }
+
+        if (ced_ch.kind == CODEPLUG_KIND_TONE_OUT) {
+                ced_ch.mode = RADIO_MODE_FM;
+                ced_ch.rx_only = true;
+                ced_ch.tx_hz = ced_ch.rx_hz;
+                ced_ch.rx_tone = (subtone_t){ TONE_NONE, 0 };
+                ced_ch.tx_tone = (subtone_t){ TONE_NONE, 0 };
+        }
+
+        ced_paging_orig = ced_paging;
+}
+#endif
+
 static void chinfo_enter(void)
 {
 	ced_num = ui_frame()->arg;
 #if CONFIG_CHANNEL_EDIT
+#if CONFIG_TONE_OUT
+        ced_before_paging.valid = false;
+#endif
 	ced_edit = CE_NONE;
 	ced_new = ced_from_current;
 	ced_from_current = false;
@@ -2981,6 +3100,9 @@ static void chinfo_enter(void)
 			ced_num = 0;
 		ced_src = src;
 		ced_air_read(src, &ced_ch);
+#if CONFIG_TONE_OUT
+		ced_paging_read(src);
+#endif
 		ced_ch.roam = false;
 		char name[CODEPLUG_NAME_LEN + 1];
 		zone_copy_name(name, ced_ch.name);
@@ -2995,6 +3117,9 @@ static void chinfo_enter(void)
 		ced_src = cv->vfo ? 0 : cv->channel_number;
 		ced_from_view();
 		ced_air_read(ced_src, &cv->ch);
+#if CONFIG_TONE_OUT
+		ced_paging_read(ced_src);
+#endif
 		ced_orig = ced_ch;
 		return;
 	}
@@ -3003,6 +3128,9 @@ static void chinfo_enter(void)
 	if (!codeplug_channel(ced_num, &ced_ch))
 		ced_num = 0;
 	ced_air_read(ced_num, &ced_ch);
+#if CONFIG_TONE_OUT
+	ced_paging_read(ced_num);
+#endif
 #if CONFIG_CHANNEL_EDIT
 	ced_orig = ced_ch;
 #endif
@@ -3144,7 +3272,9 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 		TRN(CHAN_LABEL_DIRECT_MODE, "Direct mode"), TRN(CHAN_LABEL_TALK_PERMIT_BEEPS, "Talk permit beeps"),
 		TRN(CHAN_LABEL_TALKER_ALIAS_TS1, "Talker alias TS1"),
 		TRN(CHAN_LABEL_TALKER_ALIAS_TS2, "Talker alias TS2"), TRN(CHAN_LABEL_TX_TIMEOUT, "TX time-out"),
-		TRN(WORD_SCAN, "Scan"), TRN(LABEL_BATTERY_SAVER, "Battery saver"), TRN(TITLE_ZONES, "Zones"),
+		TRN(WORD_SCAN, "Scan"), TRN(LABEL_BATTERY_SAVER, "Battery saver"),
+                TR_NONE, TR_NONE, TR_NONE,
+                TRN(TITLE_ZONES, "Zones"),
 		TRN(CHAN_ROW_TUNE_TO, "Tune to this ch"), TRN(SHARE_ROW_CHANNEL_TO, GLYPH_SHARE " Share channel to..."),
 		TRN(ROW_SAVE, "Save"), TRN(CHAN_ROW_SAVE_AS_NEW, "Save as new channel") };
 	const channel_t *ch = &ced_ch;
@@ -3160,7 +3290,11 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 		it->flags |= UI_ITEM_TEMP;
 #endif
 	str_copy(it->label, sizeof it->label, r == CE_DMO && ced_is_p25(ch) ? TR(CHAN_LABEL_TALKAROUND, "Talkaround") :
-		r == CE_CODE && ced_is_nxdn(ch) ? "RAN" : tr(labels[r]));
+		r == CE_CODE && ced_is_nxdn(ch) ? "RAN" :
+                r == CE_TONE_A ? "Tone A" :
+                r == CE_TONE_B ? "Tone B" :
+                r == CE_REARM ? "Rearm delay" :
+                tr(labels[r]));
 #if CONFIG_ZONE_SHARE
 	if (r == CE_SHARE && !(feats() & UI_FEAT_ZONE_SHARE))
 		it->flags |= UI_ITEM_DIM;
@@ -3329,6 +3463,36 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 	case CE_ECO:
 		sb_onoff(&b, !ch->no_eco);
 		break;
+#if CONFIG_TONE_OUT
+        case CE_TONE_A:
+        case CE_TONE_B:
+        case CE_REARM: {
+                uint32_t value = r == CE_TONE_A ? ced_paging.tone_a :
+                                 r == CE_TONE_B ? ced_paging.tone_b :
+                                 ced_paging.rearm_seconds;
+#if CONFIG_CHANNEL_EDIT
+                if (editing) {
+                        if (ced_len == 0) {
+                                sb_chr(&b, '_');
+                                break;
+                        }
+                        value = (uint32_t)ced_val;
+                }
+#endif
+                if (r == CE_REARM) {
+                        sb_u32(&b, value, 1);
+                        sb_str(&b, " sec");
+                } else {
+                        sb_u32(&b, value / 10u, 1);
+                        sb_chr(&b, '.');
+                        sb_u32(&b, value % 10u, 1);
+                        sb_str(&b, " Hz");
+                }
+                if (editing)
+                        sb_chr(&b, '_');
+                break;
+        }
+#endif
 	case CE_ZONES:
 		sb_chinfo_zones(&b, ced_num);
 		break;
@@ -3351,6 +3515,17 @@ static const char *ced_problem(void)
 		return TR(TOAST_NAME_FIRST, "Give it a name first");
 	if (!board_in_band(c->rx_hz, false))
 		return TR(CHAN_WHY_RX_OUTSIDE_BANDS, "RX is outside the radio's bands");
+#if CONFIG_TONE_OUT
+        if (c->kind == CODEPLUG_KIND_TONE_OUT) {
+                if (radio_listen_band(c->rx_hz))
+                        return "Tone-Out needs FM band";
+                if (!c->rx_only)
+                        return "Tone-Out is RX only";
+                if (!toneout_config_valid(&ced_paging))
+                        return "Invalid paging settings";
+                return NULL;
+        }
+#endif
 	if (!c->rx_only && !board_in_band(c->tx_hz, true))
 		return TR(CHAN_WHY_TX_NOT_ALLOWED, "TX can't transmit there: set RX only");
 	if (CONFIG_DMR && c->mode == RADIO_MODE_DMR && radio_listen_band(c->rx_hz))
@@ -3374,6 +3549,10 @@ static bool ced_write(uint16_t num, bool as_new)
 	if (ced_into && ced_new && !as_new) {
 		ze_op_new(ZONE_OP_ADD_NEW, ced_into_pos)->channel = num;
 		ze_op.ch = ced_ch;
+#if CONFIG_TONE_OUT
+                if (ced_ch.kind == CODEPLUG_KIND_TONE_OUT)
+                        ze_op.toneout = ced_paging;
+#endif
 		ze_op.from = ced_src;
 		if (!ui_svc_zone_edit(&ze_op))
 			return false;
@@ -3390,7 +3569,12 @@ static bool ced_write(uint16_t num, bool as_new)
 	if ((ced_is_p25(&ced_ch) || ced_is_nxdn(&ced_ch)) && (ced_air_changed(CE_CODE) || ced_air_changed(CE_RATE)))
 		return ui_svc_write_channel_air(num, &ced_ch, ced_src, &ced_air);
 #endif
-	return ui_svc_write_channel(num, &ced_ch, ced_src);
+#if CONFIG_TONE_OUT
+        if (ced_ch.kind == CODEPLUG_KIND_TONE_OUT)
+                return ui_svc_write_channel_toneout(
+                        num, &ced_ch, &ced_paging);
+#endif
+        return ui_svc_write_channel(num, &ced_ch, ced_src);
 }
 
 static void ced_save(bool as_new)
@@ -3426,6 +3610,10 @@ static void ced_save(bool as_new)
 	ced_src = num;
 	ui_frame()->arg = num;
 	ced_orig = ced_ch;
+#if CONFIG_TONE_OUT
+        ced_paging_orig = ced_paging;
+        ced_before_paging.valid = false;
+#endif
 #if CONFIG_P25 || CONFIG_NXDN
 	ced_air_orig = ced_air;
 #endif
@@ -3503,6 +3691,18 @@ static void ced_digit(char d)
 {
 	int32_t v = ced_val * 10 + (d - '0');
 	switch (ced_edit) {
+#if CONFIG_TONE_OUT
+        case CE_TONE_A:
+        case CE_TONE_B:
+        case CE_REARM:
+                if (ced_len >= CE_DIGITS ||
+                    ced_len >= (ced_edit == CE_REARM ? 3 : 5))
+                        break;
+                ced_val = v;
+                ced_digits[ced_len++] = d;
+                ced_digits[ced_len] = 0;
+                break;
+#endif
 	case CE_RX:
 	case CE_TX:
 		ui_freq_entry_digit(ced_digits, &ced_len, d);
@@ -3590,6 +3790,30 @@ static void ced_commit(void)
 {
 	channel_t *c = &ced_ch;
 	switch (ced_edit) {
+#if CONFIG_TONE_OUT
+        case CE_TONE_A:
+        case CE_TONE_B:
+                if (ced_len == 0)
+                        break;
+                if (ced_val < 2500 || ced_val > 30000) {
+                        ui_toast("Tone: 250.0 to 3000.0 Hz");
+                        return;
+                }
+                if (ced_edit == CE_TONE_A)
+                        ced_paging.tone_a = (uint16_t)ced_val;
+                else
+                        ced_paging.tone_b = (uint16_t)ced_val;
+                break;
+        case CE_REARM:
+                if (ced_len == 0)
+                        break;
+                if (ced_val < 1 || ced_val > 120) {
+                        ui_toast("Rearm: 1 to 120 sec");
+                        return;
+                }
+                ced_paging.rearm_seconds = (uint8_t)ced_val;
+                break;
+#endif
 	case CE_RX:
 	case CE_TX: {
 		if (ced_len == 0)
@@ -3598,6 +3822,19 @@ static void ced_commit(void)
 		if (hz == 0)
 			return;
 		if (ced_edit == CE_RX) {
+#if CONFIG_TONE_OUT
+                        if (c->kind == CODEPLUG_KIND_TONE_OUT) {
+                                if (!board_in_band(hz, false) ||
+                                    radio_listen_band(hz)) {
+                                        ui_toast("Tone-Out needs FM band");
+                                        return;
+                                }
+                                c->rx_hz = hz;
+                                c->tx_hz = hz;
+                                c->rx_only = true;
+                                break;
+                        }
+#endif
 			// TX moves with RX, keeping a repeater's offset within one transmit band; a move to another band (or a
 			// channel with no TX frequency) makes TX RX
 			uint32_t tx = c->tx_hz - c->rx_hz + hz;
@@ -3672,7 +3909,9 @@ static bool chinfo_key(const input_event_t *ev)
 	int dir = ev->action == ACT_NAV_UP ? 1 : ev->action == ACT_NAV_DOWN ? -1 :
 		ev->action == ACT_ENC_STEP ? (ev->value > 0 ? 1 : -1) : 0;
 	if (dir != 0 && ev->gesture != GESTURE_UP) {
-		if (ced_edit != CE_RX && ced_edit != CE_TX && ced_edit != CE_ID)
+		if (ced_edit != CE_RX && ced_edit != CE_TX && ced_edit != CE_ID &&
+                    ced_edit != CE_TONE_A && ced_edit != CE_TONE_B &&
+                    ced_edit != CE_REARM)
 			ced_spin(dir);	// typed fields ignore the knob, so the focus can't move under them either
 		ui_dirty();
 		return true;
@@ -3684,7 +3923,9 @@ static bool chinfo_key(const input_event_t *ev)
 	}
 	if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS) {
 		if ((ced_edit == CE_RX || ced_edit == CE_TX || ced_edit == CE_ID || ced_edit == CE_RX_TONE ||
-		     ced_edit == CE_TX_TONE || (ced_edit == CE_CODE && ced_is_p25(&ced_ch))) && ced_len > 0) {
+		     ced_edit == CE_TX_TONE || ced_edit == CE_TONE_A ||
+                   ced_edit == CE_TONE_B || ced_edit == CE_REARM ||
+                   (ced_edit == CE_CODE && ced_is_p25(&ced_ch))) && ced_len > 0) {
 			ced_digits[--ced_len] = 0;	// takes the last digit back
 			if (ced_edit != CE_CODE)
 				ced_val /= 10;
@@ -3728,6 +3969,17 @@ static void chinfo_select(uint16_t i, bool hold)
 	channel_t *c = &ced_ch;
 	uint8_t r = ced_rows[i];
 	switch (r) {
+#if CONFIG_TONE_OUT
+        case CE_TONE_A:
+        case CE_TONE_B:
+        case CE_REARM:
+                ced_edit = r;
+                ced_len = 0;
+                ced_val = 0;
+                ced_digits[0] = 0;
+                ced_typed = false;
+                break;
+#endif
 	case CE_NAME: ui_text_open(c->name, CODEPLUG_NAME_LEN); break;
 	case CE_MODE: {
 		// The next step this channel can take (ced_step_ok). A stored channel of a kind left for another mode loses
@@ -3756,7 +4008,16 @@ static void chinfo_select(uint16_t i, bool hold)
 		ced_edit = r;
 		ced_val = c->power < board.power_count ? c->power : board.power_count;
 		break;
-	case CE_RX_ONLY: c->rx_only = !c->rx_only; break;
+	case CE_RX_ONLY:
+#if CONFIG_TONE_OUT
+                if (c->kind == CODEPLUG_KIND_TONE_OUT) {
+                        c->rx_only = true;
+                        ui_toast("Tone-Out is RX only");
+                        break;
+                }
+#endif
+                c->rx_only = !c->rx_only;
+                break;
 	case CE_BW: c->bw = c->bw == RADIO_BW_25K ? RADIO_BW_12K5 : RADIO_BW_25K; break;
 	case CE_RX_TONE:
 	case CE_TX_TONE:
@@ -5585,8 +5846,6 @@ static const char *about_text(void)
 	sb_str(&b, "MIT, (c) 2026 DX25\n");
 	sb_str(&b, "\nDX25 Project Team:\n");
 	sb_str(&b, "Justin T. Freeman KQ4DX\n");
-	sb_str(&b, "\nBased on RadioFoundry\n");
-	sb_str(&b, "(c) 2026 The RadioFoundry Authors");
 	for (unsigned i = 0; i < RFOUNDRY_ABOUT_THIRD_PARTY_COUNT; i++) {
 		sb_chr(&b, '\n');
 		sb_str(&b, about_third[i][0]);

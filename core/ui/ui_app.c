@@ -1012,6 +1012,8 @@ static void zone_go(uint16_t zi, bool home)
 	if (view->vfo)
 		radio_req_vfo(false);
 	radio_req_zone(zi);
+	if (!home)
+		return;
 	sbuf_t b;
 	sb_init(&b, msg, sizeof msg);
 	sb_str(&b, home ? TR(ZONE_TOAST_HOME_ZONE, "Home zone: ") : TR(ZONE_TOAST_ZONE, "Zone: "));

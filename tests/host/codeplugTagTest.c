@@ -598,11 +598,218 @@ static void test_aes_reference(void)
 }
 #endif
 
+#include "../../core/toneout/toneout_config.c"
+#include "../../core/toneout/toneout_codeplug.c"
+
+static void test_toneout_storage(void)
+{
+    fresh();
+
+    channel_t c = make("Fire Paging", RADIO_MODE_FM, true);
+    c.rx_hz = 154000000u;
+    c.tx_hz = c.rx_hz;
+
+    toneout_config_t cfg = {
+        .tone_a = 6005,
+        .tone_b = 9007,
+        .rearm_seconds = 10
+    };
+
+    CHECK(toneout_codeplug_save(20, &c, &cfg));
+
+    c = get(20);
+
+    CHECK(c.kind == CODEPLUG_KIND_TONE_OUT);
+    CHECK(c.system == CODEPLUG_SYSTEM_NONE);
+    CHECK(c.rx_only);
+    CHECK(c.rx_hz == 154000000u);
+    CHECK(strcmp(c.name, "Fire Paging") == 0);
+
+    toneout_config_t loaded = {0};
+
+    CHECK(toneout_codeplug_read(20, &c, &loaded));
+    CHECK(loaded.tone_a == 6005);
+    CHECK(loaded.tone_b == 9007);
+    CHECK(loaded.rearm_seconds == 10);
+
+    cfg.rearm_seconds = 30;
+
+    CHECK(toneout_codeplug_save(20, &c, &cfg));
+    c = get(20);
+    CHECK(toneout_codeplug_read(20, &c, &loaded));
+    CHECK(loaded.rearm_seconds == 30);
+
+    c.bw = RADIO_BW_25K;
+    CHECK(toneout_codeplug_save(20, &c, &cfg));
+
+    c = get(20);
+    CHECK(c.bw == RADIO_BW_25K);
+    CHECK(c.rx_only);
+    CHECK(c.mode == RADIO_MODE_DMR);
+
+    c.bw = RADIO_BW_12K5;
+    CHECK(toneout_codeplug_save(20, &c, &cfg));
+
+    codeplug_init();
+
+    c = get(20);
+    CHECK(c.bw == RADIO_BW_12K5);
+    CHECK(c.rx_only);
+    CHECK(toneout_codeplug_read(20, &c, &loaded));
+    CHECK(loaded.tone_a == 6005);
+    CHECK(loaded.tone_b == 9007);
+    CHECK(loaded.rearm_seconds == 30);
+
+    cfg.rearm_seconds = 0;
+    CHECK(!toneout_codeplug_save(20, &c, &cfg));
+
+    c = get(20);
+    CHECK(toneout_codeplug_read(20, &c, &loaded));
+    CHECK(loaded.rearm_seconds == 30);
+
+    c.rx_only = false;
+    CHECK(!toneout_codeplug_read(20, &c, &loaded));
+
+    c = get(20);
+
+    uint8_t raw[TONEOUT_CONFIG_BYTES];
+    cfg.rearm_seconds = 30;
+    CHECK(toneout_config_encode(&cfg, raw));
+
+    codeplug_tag_t bad = {
+        .kind = CODEPLUG_KIND_TONE_OUT,
+        .system = CODEPLUG_SYSTEM_NONE,
+        .flags = CODEPLUG_TAG_TX
+    };
+
+    CHECK(codeplug_tag_write(20, c.name, &bad, raw, sizeof raw));
+
+    c = get(20);
+    CHECK(c.kind == CODEPLUG_KIND_TONE_OUT);
+    CHECK(c.rx_only);
+
+    CHECK(codeplug_set_channel(20, &c));
+    CHECK(codeplug_tag_read(20, &bad));
+    CHECK((bad.flags & CODEPLUG_TAG_TX) == 0);
+
+    c = get(20);
+    strcpy(c.name, "EMS Paging");
+    c.rx_only = false;
+
+    CHECK(codeplug_set_channel(21, &c));
+    CHECK(codeplug_tag_copy(20, 21, &c));
+
+    c = get(21);
+    CHECK(c.kind == CODEPLUG_KIND_TONE_OUT);
+    CHECK(c.rx_only);
+    CHECK(c.rx_hz == 154000000u);
+    CHECK(strcmp(c.name, "EMS Paging") == 0);
+    CHECK(toneout_codeplug_read(21, &c, &loaded));
+    CHECK(loaded.tone_a == 6005);
+    CHECK(loaded.tone_b == 9007);
+    CHECK(loaded.rearm_seconds == 30);
+
+    CHECK(codeplug_tag_read(21, &bad));
+    CHECK(bad.flags == 0);
+
+    loaded.rearm_seconds = 60;
+    CHECK(toneout_codeplug_save(21, &c, &loaded));
+
+    c = get(20);
+    CHECK(toneout_codeplug_read(20, &c, &loaded));
+    CHECK(loaded.rearm_seconds == 30);
+
+    c = get(21);
+    CHECK(toneout_codeplug_read(21, &c, &loaded));
+    CHECK(loaded.rearm_seconds == 60);
+
+    printf("Tone-Out storage checks completed\n");
+}
+
+static void test_toneout_power_cut(void)
+{
+    fresh();
+
+    channel_t c = make("Fire Paging", RADIO_MODE_FM, true);
+    c.rx_hz = c.tx_hz = 154000000u;
+
+    toneout_config_t old = {6005, 9007, 10};
+    toneout_config_t neu = {7005, 11007, 30};
+
+    CHECK(toneout_codeplug_save(20, &c, &old));
+
+    uint8_t *snap = malloc(FLASH_SIZE);
+    CHECK(snap != NULL);
+    if (!snap)
+        return;
+
+    memcpy(snap, sim_flash_data, FLASH_SIZE);
+
+    uint32_t start = sim_flash_units();
+    CHECK(toneout_codeplug_save(20, &c, &neu));
+    uint32_t total = sim_flash_units() - start;
+
+    unsigned before = 0, after = 0, tested = 0;
+
+    CHECK(total > 0);
+
+    for (uint32_t cut = 1; cut <= total;
+         cut += cut < 100 ? 1u : 97u) {
+
+        memcpy(sim_flash_data, snap, FLASH_SIZE);
+        sim_flash_power_on();
+        CHECK(storage_init());
+        codeplug_init();
+
+        sim_flash_cut_after(cut);
+        toneout_codeplug_save(20, &c, &neu);
+
+        sim_flash_power_on();
+        CHECK(storage_init());
+        codeplug_init();
+
+        channel_t back = get(20);
+        toneout_config_t cfg = {0};
+
+        CHECK(back.rx_only);
+        CHECK(back.kind == CODEPLUG_KIND_TONE_OUT);
+        CHECK(back.rx_hz == 154000000u);
+
+        bool ok = toneout_codeplug_read(20, &back, &cfg);
+
+        if (ok && cfg.tone_a == old.tone_a &&
+            cfg.tone_b == old.tone_b &&
+            cfg.rearm_seconds == old.rearm_seconds) {
+            before++;
+        } else if (ok && cfg.tone_a == neu.tone_a &&
+                   cfg.tone_b == neu.tone_b &&
+                   cfg.rearm_seconds == neu.rearm_seconds) {
+            after++;
+        } else {
+            printf("FAIL Tone-Out power cut at %u\n",
+                   (unsigned)cut);
+            failures++;
+        }
+
+        tested++;
+    }
+
+    CHECK(before > 0);
+    CHECK(after > 0);
+
+    printf("Tone-Out power cuts: %u tested, %u old, %u new\n",
+           tested, before, after);
+
+    free(snap);
+}
+
 int main(void)
 {
 #if CONFIG_DMR_AES
 	test_aes_reference();
 #endif
+	test_toneout_storage();
+	test_toneout_power_cut();
 	test_name_check();
 	test_tag();
 	test_live_rule();

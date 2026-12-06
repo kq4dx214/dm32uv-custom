@@ -5,6 +5,9 @@
 #include <string.h>
 #include "codeplug/zone_edit.h"
 #include "codeplug/codeplug_tag.h"
+#if CONFIG_TONE_OUT
+#include "toneout/toneout_codeplug.h"
+#endif
 #include "settings/settings.h"
 #include "storage/storage.h"
 
@@ -220,7 +223,13 @@ zone_edit_result_t zone_edit_move(uint16_t zone, uint16_t pos, int dir)
 	return r;
 }
 
-zone_edit_result_t zone_edit_add_new(uint16_t zone, uint16_t pos, uint16_t number, const channel_t *ch)
+static zone_edit_result_t zone_edit_add_new_internal(
+        uint16_t zone, uint16_t pos, uint16_t number,
+        const channel_t *ch
+#if CONFIG_TONE_OUT
+        , const toneout_config_t *paging
+#endif
+)
 {
 	storage_lock();
 	zone_edit_result_t r = load(zone);
@@ -234,7 +243,18 @@ zone_edit_result_t zone_edit_add_new(uint16_t zone, uint16_t pos, uint16_t numbe
 	}
 	bool wrote = false;
 	if (r == ZONE_EDIT_OK) {
-		wrote = codeplug_set_channel(number, ch);
+#if CONFIG_TONE_OUT
+                if (ch->kind == CODEPLUG_KIND_TONE_OUT) {
+                        if (paging && toneout_config_valid(paging)) {
+                                wrote = toneout_codeplug_save(number, ch, paging);
+                                if (!wrote)
+                                        codeplug_delete_channel(number);
+                        }
+                } else
+#endif
+                {
+                        wrote = codeplug_set_channel(number, ch);
+                }
 		r = wrote ? ZONE_EDIT_OK : ZONE_EDIT_FAILED;
 	}
 	if (r == ZONE_EDIT_OK) {
@@ -257,6 +277,17 @@ zone_edit_result_t zone_edit_add_new(uint16_t zone, uint16_t pos, uint16_t numbe
 	}
 	storage_unlock();
 	return r;
+}
+
+zone_edit_result_t zone_edit_add_new(
+        uint16_t zone, uint16_t pos, uint16_t number,
+        const channel_t *ch)
+{
+        return zone_edit_add_new_internal(zone, pos, number, ch
+#if CONFIG_TONE_OUT
+                                          , NULL
+#endif
+        );
 }
 
 zone_edit_result_t zone_edit_copy(uint16_t zone, uint16_t *index)
@@ -329,6 +360,12 @@ static zone_edit_result_t run(const zone_op_t *op, uint16_t *index)
 	case ZONE_OP_REMOVE: return zone_edit_remove(op->zone, op->pos);
 	case ZONE_OP_MOVE: return zone_edit_move(op->zone, op->pos, op->dir);
 	case ZONE_OP_ADD_NEW: {
+#if CONFIG_TONE_OUT
+                if (op->ch.kind == CODEPLUG_KIND_TONE_OUT)
+                        return zone_edit_add_new_internal(
+                                op->zone, op->pos, op->channel,
+                                &op->ch, &op->toneout);
+#endif
 		// A copy of a channel of a kind takes the source's tag (channel-modes.md 2.4), else it is a stand-in only
 		zone_edit_result_t r = zone_edit_add_new(op->zone, op->pos, op->channel, &op->ch);
 		if (r == ZONE_EDIT_OK && op->ch.kind != CODEPLUG_KIND_NONE && op->from != 0 &&

@@ -49,6 +49,9 @@
 #include "position/position.h"
 #endif
 #include "codeplug/codeplug_tag.h"
+#if CONFIG_TONE_OUT
+#include "toneout/toneout_codeplug.h"
+#endif
 #if CONFIG_P25
 #include "p25/p25_codeplug.h"
 #include "radio/radio_p25.h"
@@ -784,6 +787,10 @@ static struct {
 	bool air_set;		// write_channel_job: air is the channel's block
 	ui_air_conv_t air;
 #endif
+#if CONFIG_TONE_OUT
+        bool toneout_set;
+        toneout_config_t toneout;
+#endif
 } job;
 
 // Another firmware's codeplug (codeplug_foreign, docs/spec/codeplug-native.md 2): the radio erases nothing of it on
@@ -1275,8 +1282,17 @@ static void write_channel_job(void *ctx)
 	bool ok = false;
 	uint16_t from = (uint16_t)job.id;
 	bool done = false;
+#if CONFIG_TONE_OUT
+        if (job.now.kind == CODEPLUG_KIND_TONE_OUT) {
+                done = true;
+                ok = job.toneout_set &&
+                     toneout_codeplug_save(
+                             job.channel, &job.now, &job.toneout);
+        }
+#endif
 #if CONFIG_P25 || CONFIG_NXDN
-	done = job.air_set && air_conv_save(job.channel, from, &job.now, &job.air, &ok);
+	if (!done)
+                done = job.air_set && air_conv_save(job.channel, from, &job.now, &job.air, &ok);
 #endif
 	if (!done && !air_save_now(job.channel, &job.now, &ok))
 		ok = codeplug_set_channel(job.channel, &job.now) &&
@@ -1296,7 +1312,10 @@ static void write_channel_job(void *ctx)
 }
 
 // conv: the block of a P25 or NXDN channel (the channel editor's), NULL: none given
-static bool write_channel_post(uint16_t number, const channel_t *ch, uint16_t from, const void *conv)
+static bool write_channel_post(
+        uint16_t number, const channel_t *ch,
+        uint16_t from, const void *conv,
+        const void *paging)
 {
 	if (number == 0 || number > CODEPLUG_CHANNELS_MAX || job_busy()) {
 		return false;
@@ -1313,18 +1332,46 @@ static bool write_channel_post(uint16_t number, const channel_t *ch, uint16_t fr
 #else
 	(void)conv;
 #endif
-	return cp_post(write_channel_job);
+#if CONFIG_TONE_OUT
+        job.toneout_set = false;
+        if (ch->kind == CODEPLUG_KIND_TONE_OUT) {
+                if (!paging || !toneout_config_valid(
+                        (const toneout_config_t *)paging))
+                        return false;
+                job.toneout = *(const toneout_config_t *)paging;
+                job.toneout_set = true;
+        } else if (paging != NULL) {
+                return false;
+        }
+#else
+        (void)paging;
+#endif
+        return cp_post(write_channel_job);
 }
+
+#if CONFIG_TONE_OUT
+bool ui_svc_write_channel_toneout(
+        uint16_t number, const channel_t *ch,
+        const toneout_config_t *cfg)
+{
+        if (!ch || ch->kind != CODEPLUG_KIND_TONE_OUT ||
+            !toneout_config_valid(cfg))
+                return false;
+
+        return write_channel_post(
+                number, ch, 0, NULL, cfg);
+}
+#endif
 
 bool ui_svc_write_channel(uint16_t number, const channel_t *ch, uint16_t from)
 {
-	return write_channel_post(number, ch, from, NULL);
+	return write_channel_post(number, ch, from, NULL, NULL);
 }
 
 #if CONFIG_P25 || CONFIG_NXDN
 bool ui_svc_write_channel_air(uint16_t number, const channel_t *ch, uint16_t from, const ui_air_conv_t *conv)
 {
-	return write_channel_post(number, ch, from, conv);
+	return write_channel_post(number, ch, from, conv, NULL);
 }
 #endif
 

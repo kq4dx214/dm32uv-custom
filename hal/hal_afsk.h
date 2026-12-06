@@ -36,6 +36,7 @@ typedef struct {
 	// Up to max samples received since the last call; 0 when none
 	uint16_t (*rx_read)(int16_t *buf, uint16_t max);
 	void (*rx_stop)(void);
+        uint32_t (*rx_dropped)(void); // optional capture discontinuity counter
 } hal_afsk_t;
 
 #endif
