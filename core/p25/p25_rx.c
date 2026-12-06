@@ -138,7 +138,7 @@ const air_mode_t p25_air_mode = {
 		.sync = { {
 			.id = 0,
 			.nsyms = 24,
-			.max_errs = 4,
+			.max_errs = 5,
 			.frame_at = 0,
 			.syms = { 0x55, 0x75, 0xF5, 0xFF, 0x77, 0xFF },	// 8.3
 		} },
