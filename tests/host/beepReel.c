@@ -107,6 +107,7 @@ static const step_t steps[] = {
 	{ NULL, "ptt:500", NULL, false, false, 0 },
 	{ NULL, "long:quick", NULL, false, false, 0 },
 	{ "Back on the trunked system after its fallback channel", NULL, "SYSTEM_BACK", false, false, 0 },
+	{ "FM two-tone paging alert", NULL, "TONEOUT_ALERT", false, false, 500 },
 	{ "Emergency heard", "emergency:3105678", "EMERGENCY", false, false, 0 },
 	{ NULL, "back", NULL, false, false, 500 },
 };
