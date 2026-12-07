@@ -1278,6 +1278,11 @@ static void draw_place(const radio_view_t *v, const ui_state_t *s)
                         sb_freq(&b, v->ch.rx_hz);
                         sb_str(&b, " MHz");
 
+#if CONFIG_FONT_AA
+                        if (gfx_text_width(&font_dx25_14x28, buf) <= w - 4 &&
+                            L->activity_y - L->channel_y >= 64)
+                                ff = &font_dx25_14x28;
+#endif
                         if (gfx_text_width(ff, buf) > w - 4)
                                 ff = L->small;
 
@@ -2603,6 +2608,13 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 
                 const font_t *bf = L->medium;
 
+#if CONFIG_FONT_AA
+                if (ui_is_apx() && gfx_bpp() != 1 &&
+                    gfx_text_width(&font_dx25_14x28, label) <= w - 4 &&
+                    font_dx25_14x28.h + 4 <= L->activity_h)
+                        bf = &font_dx25_14x28;
+#endif
+
                 if (gfx_text_width(bf, label) > w - 4 ||
                     bf->h > L->activity_h)
                         bf = sm;
@@ -2624,10 +2636,11 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
                 }
 
                 if (bf->h <= L->activity_h) {
-                        gfx_fill(0, y, w, bf->h, bg);
+                        int pad = L->activity_h - bf->h >= 4 ? 2 : 0;
+                        gfx_fill(0, y, w, bf->h + 2 * pad, bg);
                         gfx_text(bf,
                                  (w - gfx_text_width(bf, fit)) / 2,
-                                 y, fit, fg);
+                                 y + pad, fit, fg);
                 }
                 return;
         }
