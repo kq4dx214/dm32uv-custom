@@ -1387,7 +1387,7 @@ static void draw_place(const radio_view_t *v, const ui_state_t *s)
                         int fy = L->activity_y - ff->h - 4;
 
                         if (fy - L->channel_y >= L->small->h + 4) {
-                                const font_t *nf = &font_aa_12x24;
+                                const font_t *nf = zf;
                                 int nh = fy - 2 - L->channel_y;
 
                                 if (nf->h > nh ||
