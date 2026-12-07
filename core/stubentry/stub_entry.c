@@ -53,7 +53,7 @@ static void show_banner(void)
 	if (board.display == NULL || gfx_framebuffer() == NULL || gfx_width() <= 0) {
 		return;
 	}
-	ui_draw_dx25_updater(tr(STUB_ENTRY_LINE1), tr(STUB_ENTRY_LINE2));
+	ui_draw_dx25_updater(board.name, tr(STUB_ENTRY_LINE1), tr(STUB_ENTRY_LINE2));
 	gfx_flush();
 	// Full backlight: the UI's idle timeout may have dimmed or switched it off, and the UI never runs again while the
 	// monitor has the radio, so the splash would otherwise sit on a dark panel

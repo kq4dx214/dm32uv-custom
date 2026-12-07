@@ -1111,9 +1111,15 @@ void ui_draw_splash(const char *board_name, const char *version, const char *lin
 
 // DX25 dedicated PC loader screen.
 // Draw directly into the existing framebuffer.
-void ui_draw_dx25_updater(const char *line1, const char *line2)
+void ui_draw_dx25_updater(const char *board_name, const char *line1, const char *line2)
 {
         int w = gfx_width(), h = gfx_height();
+
+        // Compact displays use the existing adaptive splash layout.
+        if (w < 220 || h < 300) {
+                ui_draw_splash(board_name, "DX25", line1, line2);
+                return;
+        }
 
 
         const color_t bg = RGB565(5, 9, 14);
@@ -1142,11 +1148,11 @@ void ui_draw_dx25_updater(const char *line1, const char *line2)
 #endif
         int dxw = gfx_text_width(logo, "DX");
         int nw = gfx_text_width(logo, "25");
-        int x = (w - dxw - nw) / 2;
+        int x = (w - dxw - nw - 4) / 2;
         int y = h * 17 / 100;
 
         gfx_text(logo, x, y, "DX", white);
-        gfx_text(logo, x + dxw, y, "25", blue);
+        gfx_text(logo, x + dxw + 4, y, "25", blue);
 
         const char *title = "FIRMWARE UPDATE";
         const font_t *tf = &font_aa_8x16;
@@ -1196,7 +1202,7 @@ void ui_draw_dx25_updater(const char *line1, const char *line2)
         const font_t *ff = &font_aa_6x12;
         int fy = h - ff->h - 5;
 
-        gfx_text(ff, 10, fy, "DM-32UV", dim);
+        gfx_text(ff, 10, fy, board_name, dim);
         gfx_text(ff, w - 10 - gfx_text_width(ff, "KQ4DX"),
                  fy, "KQ4DX", dim);
 }
