@@ -10255,7 +10255,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 
                 if (alerted && !was_alerted) {
                         activity(sm, now_ms);
-                        beep(sm, BEEP_CALL_ALERT);
+                        beep(sm, BEEP_TONEOUT_ALERT);
                 }
 
                 if (alerted != was_alerted)

@@ -874,6 +874,19 @@ static void test_beep_module(void)
 		CHECK(n >= 1 && n <= BEEP_SEGS_MAX && (segs[0].hz != 0 || b == BEEP_SWEEP));	// the sweep starts silent
 	}
 
+        // DX25: dedicated rapid paging alert.
+        CHECK(BEEP_CALL_ALERT == 15);
+        CHECK(BEEP_TONEOUT_ALERT == 16);
+        uint8_t pager_n = beep_pattern(BEEP_TONEOUT_ALERT, &segs);
+        CHECK(pager_n == 19);
+        unsigned pager_ms = 0;
+        for (unsigned i = 0; i < pager_n; i++) {
+                CHECK(segs[i].hz == ((i % 2 == 0) ? 2500 : 0));
+                CHECK(segs[i].ms == 100);
+                pager_ms += segs[i].ms;
+        }
+        CHECK(pager_ms == 1900);
+
 	// Level 0 or BEEP_NONE: nothing
 	beep_play(BEEP_KEY, 0, false);
 	beep_play(BEEP_NONE, 50, false);
