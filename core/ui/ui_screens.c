@@ -1109,6 +1109,98 @@ void ui_draw_splash(const char *board_name, const char *version, const char *lin
 	gfx_text(ff, (w - gfx_text_width(ff, foot)) / 2, foot_y, foot, ui_col.dim);
 }
 
+// DX25 dedicated PC loader screen.
+// Draw directly into the existing framebuffer.
+void ui_draw_dx25_updater(const char *line1, const char *line2)
+{
+        int w = gfx_width(), h = gfx_height();
+
+
+        const color_t bg = RGB565(5, 9, 14);
+        const color_t blue = RGB565(22, 139, 255);
+        const color_t white = RGB565(245, 247, 250);
+        const color_t dim = RGB565(154, 171, 188);
+        const color_t edge = RGB565(51, 70, 90);
+        const color_t panel = RGB565(16, 45, 71);
+        const color_t green = RGB565(84, 228, 154);
+
+        gfx_clip_off();
+        gfx_clear(bg);
+
+        gfx_fill(0, 0, w, 6, blue);
+
+        // Upper corner accents.
+        gfx_hline(10, 18, 24, edge);
+        gfx_vline(10, 18, 18, edge);
+        gfx_hline(w - 34, 18, 24, edge);
+        gfx_vline(w - 11, 18, 18, edge);
+
+        // Large two-color DX25 wordmark.
+        const font_t *logo = &font_aa_12x24;
+#if CONFIG_FONT_AA
+        logo = &font_dx25_21x42;
+#endif
+        int dxw = gfx_text_width(logo, "DX");
+        int nw = gfx_text_width(logo, "25");
+        int x = (w - dxw - nw) / 2;
+        int y = h * 17 / 100;
+
+        gfx_text(logo, x, y, "DX", white);
+        gfx_text(logo, x + dxw, y, "25", blue);
+
+        const char *title = "FIRMWARE UPDATE";
+        const font_t *tf = &font_aa_8x16;
+        if (gfx_text_width(tf, title) > w - 16)
+                tf = &font_aa_6x12;
+
+        gfx_text(tf, (w - gfx_text_width(tf, title)) / 2,
+                 h * 40 / 100, title, dim);
+
+        gfx_hline(12, h * 50 / 100, w - 24, edge);
+
+        // Connection status panel.
+        int py = h * 56 / 100;
+        int ph = h * 16 / 100;
+        gfx_round_fill(10, py, w - 20, ph, panel);
+
+        for (int dy = -4; dy <= 4; dy++)
+                for (int dx = -4; dx <= 4; dx++)
+                        if (dx * dx + dy * dy <= 16)
+                                gfx_pixel(22 + dx,
+                                          py + ph / 2 + dy, green);
+
+        const font_t *sf = &font_aa_8x16;
+        if (gfx_text_width(sf, line1) > w - 50)
+                sf = &font_aa_6x12;
+
+        char status[96];
+        gfx_text_fit(sf, line1, w - 50,
+                     status, sizeof status);
+
+        gfx_text(sf,
+                 36 + (w - 50 - gfx_text_width(sf, status)) / 2,
+                 py + (ph - sf->h) / 2,
+                 status, white);
+
+        const font_t *hf = &font_aa_8x16;
+        char hint[96];
+        gfx_text_fit(hf, line2, w - 20,
+                     hint, sizeof hint);
+
+        gfx_text(hf, (w - gfx_text_width(hf, hint)) / 2,
+                 h * 79 / 100, hint, white);
+
+        // Device and project credits.
+        gfx_hline(10, h * 89 / 100, w - 20, edge);
+
+        const font_t *ff = &font_aa_6x12;
+        int fy = h - ff->h - 5;
+
+        gfx_text(ff, 10, fy, "DM-32UV", dim);
+        gfx_text(ff, w - 10 - gfx_text_width(ff, "KQ4DX"),
+                 fy, "KQ4DX", dim);
+}
+
 // --- Home ---
 
 // The frequency being typed on Home: MHz digits, then decimals, with blanks for the next digits.

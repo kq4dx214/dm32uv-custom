@@ -6,6 +6,12 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+
+// Native Windows mkdir does not accept POSIX permission bits.
+#ifdef _WIN32
+#include <direct.h>
+#define mkdir(path, mode) _mkdir(path)
+#endif
 #include "board.h"
 #include "ui/gfx.h"
 #include "ui/fmt.h"

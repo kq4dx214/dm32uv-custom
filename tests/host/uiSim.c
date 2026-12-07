@@ -25,6 +25,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+
+// Native Windows mkdir does not accept POSIX permission bits.
+#ifdef _WIN32
+#include <direct.h>
+#define mkdir(path, mode) _mkdir(path)
+#endif
 #include "sim/ui_sim.h"
 #include "ui/ui_app.h"
 #include "config.h"
