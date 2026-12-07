@@ -1387,8 +1387,20 @@ static void draw_place(const radio_view_t *v, const ui_state_t *s)
                         int fy = L->activity_y - ff->h - 4;
 
                         if (fy - L->channel_y >= L->small->h + 4) {
-                                draw_apx_name(v->ch.name,
-                                              L->channel_y, fy - 2);
+                                const font_t *nf = &font_aa_12x24;
+                                int nh = fy - 2 - L->channel_y;
+
+                                if (nf->h > nh ||
+                                    gfx_text_width(nf, v->ch.name) > room)
+                                        nf = L->small;
+
+                                gfx_text_fit(nf, v->ch.name, room,
+                                             fit, sizeof fit);
+
+                                gfx_text(nf,
+                                         (w - gfx_text_width(nf, fit)) / 2,
+                                         L->channel_y + (nh - nf->h) / 2,
+                                         fit, ui_col.fg);
                                 gfx_text(ff,
                                          (w - gfx_text_width(ff, buf)) / 2,
                                          fy, buf, ui_col.fg);
