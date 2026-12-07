@@ -878,14 +878,14 @@ static void test_beep_module(void)
         CHECK(BEEP_CALL_ALERT == 15);
         CHECK(BEEP_TONEOUT_ALERT == 16);
         uint8_t pager_n = beep_pattern(BEEP_TONEOUT_ALERT, &segs);
-        CHECK(pager_n == 19);
+        CHECK(pager_n == 39);
         unsigned pager_ms = 0;
         for (unsigned i = 0; i < pager_n; i++) {
                 CHECK(segs[i].hz == ((i % 2 == 0) ? 2500 : 0));
-                CHECK(segs[i].ms == 100);
+                CHECK(segs[i].ms == 50);
                 pager_ms += segs[i].ms;
         }
-        CHECK(pager_ms == 1900);
+        CHECK(pager_ms == 1950);
 
 	// Level 0 or BEEP_NONE: nothing
 	beep_play(BEEP_KEY, 0, false);
