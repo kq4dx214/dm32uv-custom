@@ -63,7 +63,7 @@ typedef struct {
 	uint8_t last;		// the last pattern asked for (beep_t), played or dropped
 } beep_stats_t;
 
-#define BEEP_SEGS_MAX 39 // longest fixed pattern: Tone-Out alert
+#define BEEP_SEGS_MAX 25 // longest fixed pattern: Tone-Out alert
 #define BEEP_CUSTOM_MAX	10	// steps of a custom pattern (SIG_STEPS)
 
 // audio NULL: beeps are counted as dropped
