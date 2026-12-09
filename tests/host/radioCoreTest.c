@@ -9483,6 +9483,11 @@ static void test_scan_every_mode(void)
 		memset(fair, 0, sizeof(fair));
 		start();
 		p25_defaults();
+		// Match the simulated P25 group call.
+		radio_p25_settings_t ps = { .rx_nac = P25_NAC_DEFAULT,
+		    .tx_nac = P25_NAC_DEFAULT, .talkaround = RADIO_P25_TA_AUTO,
+		    .tx_dst = 201 };
+		radio_req_p25_settings(&ps);
 		nxdn_defaults();
 		far_hz = hz;
 		req(RREQ_ZONE_POS, 0);
