@@ -437,6 +437,9 @@ void ui_svc_apply(uint8_t id, int32_t value)
 	case UI_SET_KEY_TONES:
 		rs.key_beep = value != 0;
 		break;
+        case UI_SET_P25_PROMISCUOUS:
+                rs.p25_promiscuous = value != 0;
+                break;
 	case UI_SET_TALK_PERMIT:
 		rs.talk_permit = value != 0;
 		break;

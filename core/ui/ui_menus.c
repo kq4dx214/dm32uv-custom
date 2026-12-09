@@ -7152,6 +7152,9 @@ static const set_item_t s_talk[] = {
 	LIST(TRN(SET_LABEL_SFR_CW_ID, "SFR CW ID"), "single frequency repeater morse callsign identify",
 		UI_SET_SFR_CWID, v_sfrcwid, n_sfrcwid),
 #endif
+#if CONFIG_P25
+        TOGGLE(TRN(SET_LABEL_P25_PROMISCUOUS, "P25 Promiscuous Mode"), "P25 talkgroup filter", UI_SET_P25_PROMISCUOUS),
+#endif
 };
 #if CONFIG_DMR && CONFIG_DMR_PRIVACY
 static const set_item_t s_privacy[] = {

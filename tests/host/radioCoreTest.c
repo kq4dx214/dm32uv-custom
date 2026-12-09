@@ -3465,6 +3465,21 @@ static void test_persist(void)
 	radio_settings_t rs;
 	radio_settings_default(&rs);
 	CHECK(sm.set.tot_s == rs.tot_s && sm.set.key_beep);
+	// P25 Promiscuous Mode: default OFF, both states survive reboot
+	CHECK(!rs.p25_promiscuous && !sm.set.p25_promiscuous);
+	rs.p25_promiscuous = true;
+	radio_sm_set_settings(&sm, &rs, now);
+	CHECK(sm.set.p25_promiscuous);
+	CHECK((SETTINGS_FIELD(rs_flags) & SETTINGS_RS_P25_PROMISCUOUS) != 0);
+	boot();
+	CHECK(sm.set.p25_promiscuous);
+	rs.p25_promiscuous = false;
+	radio_sm_set_settings(&sm, &rs, now);
+	CHECK(!sm.set.p25_promiscuous);
+	CHECK((SETTINGS_FIELD(rs_flags) & SETTINGS_RS_P25_PROMISCUOUS) == 0);
+	boot();
+	CHECK(!sm.set.p25_promiscuous);
+
 	rs.tot_s = 45;
 	rs.key_beep = false;
 	rs.roger_beep = true;
@@ -6717,6 +6732,53 @@ static const hal_flash_map_t reset_map = {
 	.native_addr = 0x30000u, .native_size = 0x4000u,
 };
 
+#if CONFIG_P25
+static void test_p25_promiscuous_flash(void)
+{
+        sim_flash_create(0x40000u, &reset_map);
+        CHECK(storage_init());
+        settings_init();
+        dmr_start(true);
+
+        CHECK(ui_svc_setting_get(UI_SET_P25_PROMISCUOUS) == 0);
+
+        // Enable through the same service used by the UI.
+        CHECK(ui_svc_setting_set(UI_SET_P25_PROMISCUOUS, 1));
+        ui_svc_apply(UI_SET_P25_PROMISCUOUS, 1);
+        CHECK(sm.set.p25_promiscuous);
+        CHECK(settings_flush());
+
+        // Reload the saved record from simulated flash.
+        sim_flash_power_on();
+        CHECK(storage_init());
+        CHECK(settings_init() == SETTINGS_LOADED);
+        CHECK((SETTINGS_FIELD(rs_flags) & SETTINGS_RS_P25_PROMISCUOUS) != 0);
+        boot();
+        CHECK(sm.set.p25_promiscuous);
+        CHECK(ui_svc_setting_get(UI_SET_P25_PROMISCUOUS) == 1);
+
+        // Disable, save and reload again.
+        CHECK(ui_svc_setting_set(UI_SET_P25_PROMISCUOUS, 0));
+        ui_svc_apply(UI_SET_P25_PROMISCUOUS, 0);
+        CHECK(!sm.set.p25_promiscuous);
+        CHECK(settings_flush());
+
+        sim_flash_power_on();
+        CHECK(storage_init());
+        CHECK(settings_init() == SETTINGS_LOADED);
+        CHECK((SETTINGS_FIELD(rs_flags) & SETTINGS_RS_P25_PROMISCUOUS) == 0);
+        boot();
+        CHECK(!sm.set.p25_promiscuous);
+        CHECK(ui_svc_setting_get(UI_SET_P25_PROMISCUOUS) == 0);
+
+        // Restore the normal test environment.
+        sim_flash.map = NULL;
+        storage_init();
+        settings_init();
+        sim_flash_free();
+}
+#endif
+
 static void test_factory_reset(void)
 {
 	settings_t sv;
@@ -7387,7 +7449,12 @@ static void test_p25_rx(void)
 	run(300);				// noise: no call
 	CHECK(sm.view.state == RS_IDLE && !hw.led[LED_GREEN] && !aud.started);
 
-	// A group call on our NAC: received and played (rx_tgid 0: every call of the NAC)
+	radio_settings_t prom;
+        radio_get_settings(&prom);
+        CHECK(!prom.p25_promiscuous);
+        prom.p25_promiscuous = true;
+        radio_sm_set_settings(&sm, &prom, now);
+        // A group call on our NAC: received and played (rx_tgid 0: every call of the NAC)
 	far_begin(P25_NAC_DEFAULT, 1001, false, 77);
 	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
 	far_tx = true;
@@ -7429,7 +7496,9 @@ static void test_p25_rx(void)
 	run(600);
 	CHECK(sm.view.state == RS_IDLE);
 
-	// The selective squelch: only talk group 5 and calls to us. A call to 77 is shown, not played
+	prom.p25_promiscuous = false;
+        radio_sm_set_settings(&sm, &prom, now);
+        // The selective squelch: only talk group 5 and calls to us. A call to 77 is shown, not played
 	s.rx_nac = P25_NAC_DEFAULT;
 	s.rx_tgid = 5;
 	radio_req_p25_settings(&s);
@@ -8086,12 +8155,24 @@ static void test_p25_stored(void)
 	p25_view_text(buf, sizeof buf);
 	CHECK(strstr(buf, "p25.run.rx_tgid=65535\np25.run.talkaround=1\np25.run.unit_call=1\np25.run.tx_dst=9991234\n"));
 	CHECK(v->talk == 9991234 && (v->flags & RADIO_P25_TALK_UNIT));
-	// Normal squelch: every call of the NAC
-	stored_p25[3].conv.squelch = P25_SQUELCH_NORMAL;
-	req(RREQ_ZONE_POS, 0);
-	req(RREQ_ZONE_POS, 2);
-	p25_view_text(buf, sizeof buf);
-	CHECK(strstr(buf, "p25.run.rx_tgid=0\n") != NULL);
+        // Global P25 filtering overrides the stored squelch preference.
+        stored_p25[3].conv.squelch = P25_SQUELCH_NORMAL;
+        req(RREQ_ZONE_POS, 0);
+        req(RREQ_ZONE_POS, 2);
+        p25_view_text(buf, sizeof buf);
+        CHECK(strstr(buf, "p25.run.rx_tgid=65535\n") != NULL);
+
+        radio_settings_t prom;
+        radio_get_settings(&prom);
+        prom.p25_promiscuous = true;
+        radio_sm_set_settings(&sm, &prom, now);
+        p25_view_text(buf, sizeof buf);
+        CHECK(strstr(buf, "p25.run.rx_tgid=0\n") != NULL);
+
+        prom.p25_promiscuous = false;
+        radio_sm_set_settings(&sm, &prom, now);
+        p25_view_text(buf, sizeof buf);
+        CHECK(strstr(buf, "p25.run.rx_tgid=65535\n") != NULL);
 
 	// No mode change for now on a channel of a kind: its mode is the kind's
 	req(RREQ_MODE, RADIO_MODE_FM);
@@ -12358,6 +12439,9 @@ int main(void)
 #endif
 	test_dmr_data_glue();	// (last: the data service's state carries over)
 	test_factory_reset();
+#if CONFIG_P25
+	test_p25_promiscuous_flash();
+#endif
 #if CONFIG_RADIO_DETOUR
 	test_detour();
 #endif

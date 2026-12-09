@@ -1268,6 +1268,16 @@ bool ui_home_key(const input_event_t *ev)
 			entry_commit();		// # tunes the typed frequency, like OK
 		else if (ui_st.scanning)
 			ui_push(SCR_SCAN, 0);	// skip / stay / always skip (task-flows.md 11)
+#if CONFIG_P25
+		else if (view->ch.mode == RADIO_MODE_P25 && ev->gesture == GESTURE_PRESS) {
+		        bool enabled = !ui_svc_setting_get(UI_SET_P25_PROMISCUOUS);
+		        if (ui_svc_setting_set(UI_SET_P25_PROMISCUOUS, enabled)) {
+		                ui_svc_apply(UI_SET_P25_PROMISCUOUS, enabled);
+		                ui_toast(enabled ? TR(P25_PROMISCUOUS_ON, "P25 Promiscuous ON") :
+		                                   TR(P25_PROMISCUOUS_OFF, "P25 Promiscuous OFF"));
+		        }
+		}
+#endif
 		else
 			open_caller_actions();
 		return true;
@@ -2205,8 +2215,16 @@ void ui_app_key(const input_event_t *ev)
 	// may be typing a frequency or a filter
 	if (ptt_held && view->state == RS_TX && ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9)
 		return;
-	if (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG)
-		ui_svc_beep(UI_BEEP_KEY);
+        bool silent_p25_toggle = false;
+#if CONFIG_P25
+        silent_p25_toggle = ev->action == ACT_CONTEXT &&
+                ev->gesture == GESTURE_PRESS &&
+                stack[sp].scr == SCR_HOME &&
+                view->ch.mode == RADIO_MODE_P25 &&
+                !ui_st.locked && !ui_st.entry && !ui_st.scanning;
+#endif
+        if (!silent_p25_toggle && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG))
+                ui_svc_beep(UI_BEEP_KEY);
 	if (emergency_key(ev))
 		return;
 	// Key lock: only long QUICK (and PTT, MONITOR, emergency) get through
@@ -2349,7 +2367,7 @@ void ui_app_key(const input_event_t *ev)
 	}
 	// In text entry * and # are the typewriter's keys, not quick settings or a banner's
 	// A banner up: CONTEXT opens what it is about (not while a VFO frequency is typed: # tunes it, as OK)
-	if (!typing && !ui_st.entry && ui_st.banner.kind != UI_BANNER_NONE && ev->action == ACT_CONTEXT && ev->gesture == GESTURE_PRESS &&
+	if (!silent_p25_toggle && !typing && !ui_st.entry && ui_st.banner.kind != UI_BANNER_NONE && ev->action == ACT_CONTEXT && ev->gesture == GESTURE_PRESS &&
 			ui_st.banner.kind != UI_BANNER_RESULT && ui_st.banner.kind != UI_BANNER_INFO) {
 		banner_open();
 		return;

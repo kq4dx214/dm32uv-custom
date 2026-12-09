@@ -8107,6 +8107,7 @@ static void settings_to_radio(const settings_t *st, radio_settings_t *s)
 	s->scan_beep = (st->rs_flags & SETTINGS_RS_SCAN_BEEP) != 0;
 	s->key_beep = (st->rs_flags & SETTINGS_RS_KEY_BEEP) != 0;
 	s->talk_permit = (st->rs_flags & SETTINGS_RS_NO_TALK_PERMIT) == 0;
+        s->p25_promiscuous = (st->rs_flags & SETTINGS_RS_P25_PROMISCUOUS) != 0;
 	s->scan_resume = st->rs_scan_resume;
 	s->scan_hold_s = st->rs_scan_hold_s;
 	s->scan_delay_ms = st->rs_scan_delay_ms;
@@ -8133,7 +8134,8 @@ static void radio_to_settings(const radio_settings_t *s, uint32_t now_ms)
 	st->rs_flags = (uint8_t)((s->roger_beep ? SETTINGS_RS_ROGER_BEEP : 0) | (s->tx_inhibit ? SETTINGS_RS_TX_INHIBIT : 0) |
 				 (s->scan_priority ? SETTINGS_RS_SCAN_PRIORITY : 0) |
 				 (s->scan_beep ? SETTINGS_RS_SCAN_BEEP : 0) | (s->key_beep ? SETTINGS_RS_KEY_BEEP : 0) |
-				 (s->talk_permit ? 0 : SETTINGS_RS_NO_TALK_PERMIT));
+				 (s->talk_permit ? 0 : SETTINGS_RS_NO_TALK_PERMIT) |
+                                 (s->p25_promiscuous ? SETTINGS_RS_P25_PROMISCUOUS : 0));
 	st->rs_scan_resume = s->scan_resume;
 	st->rs_scan_hold_s = s->scan_hold_s;
 	st->rs_scan_delay_ms = s->scan_delay_ms;
@@ -8183,8 +8185,17 @@ static void use_settings(radio_sm_t *sm, const radio_settings_t *s, uint32_t now
 #endif
 		;
 #endif
+#if CONFIG_P25
+	bool p25_promiscuous_changed = s->p25_promiscuous != sm->set.p25_promiscuous;
+#endif
 	sm->set = *s;
 	clamp_settings(&sm->set);
+#if CONFIG_P25
+        radio_p25_set_promiscuous(sm->set.p25_promiscuous);
+	if (p25_promiscuous_changed && radio_p25_running()) {
+                radio_p25_apply(&sm->view.ch, air_number(sm), p25_own_id(sm));
+        }
+#endif
 	apply_tot(sm);
 #if CONFIG_DMR_ROAMING
 	roam_cfg_t rc;
@@ -8689,6 +8700,7 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 #endif
 #if CONFIG_P25
 	radio_p25_init(pcm_audio());
+        radio_p25_set_promiscuous(sm->set.p25_promiscuous);
 #if CONFIG_IMBE && CONFIG_BEEP
 	p25VoiceSetMixer(beep_mix);
 	p25VoiceSetMicGate(beep_mic_echo);

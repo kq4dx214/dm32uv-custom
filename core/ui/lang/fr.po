@@ -367,7 +367,7 @@ msgctxt "ZONE_TOAST_HOME_ZONE"
 msgid "Home zone: "
 msgstr "Zone d'accueil : "
 
-#: core/ui/ui_app.c core/ui/ui_menus.c
+#: core/ui/ui_app.c
 msgctxt "ZONE_TOAST_ZONE"
 msgid "Zone: "
 msgstr "Zone: "
@@ -471,6 +471,16 @@ msgstr "Réponse terminée"
 msgctxt "HOME_TOAST_CHANGES_UNDONE"
 msgid "Changes undone"
 msgstr "Modifs annulées"
+
+#: core/ui/ui_app.c
+msgctxt "P25_PROMISCUOUS_ON"
+msgid "P25 Promiscuous ON"
+msgstr "P25 promiscu actif"
+
+#: core/ui/ui_app.c
+msgctxt "P25_PROMISCUOUS_OFF"
+msgid "P25 Promiscuous OFF"
+msgstr "P25 promiscu inactif"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_CANT_TX_THERE"
@@ -4036,6 +4046,11 @@ msgstr "Réception SFR"
 msgctxt "SET_LABEL_SFR_CW_ID"
 msgid "SFR CW ID"
 msgstr "ID CW SFR"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_P25_PROMISCUOUS"
+msgid "P25 Promiscuous Mode"
+msgstr "Mode promiscu P25"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_PRIVACY_KEY_TYPE"

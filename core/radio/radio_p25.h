@@ -133,6 +133,7 @@ bool radio_p25_fits(void);
 bool radio_p25_take(channel_t *ch);
 void radio_p25_settings(radio_p25_settings_t *out);	// any task
 void radio_p25_set_settings(const radio_p25_settings_t *s);	// radio task (RREQ_P25_SET)
+void radio_p25_set_promiscuous(bool enabled);
 // The engine's configuration for channel ch, stored at number (0: the VFO, or none): the one place P25 parameters come
 // from. A live P25 channel's tag and record give them, else the settings. own_id: the radio's DMR ID, the last resort
 // for our unit ID (after the settings' and the channel's, then the radio-wide P25 one)

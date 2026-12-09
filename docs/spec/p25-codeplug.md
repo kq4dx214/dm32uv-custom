@@ -52,6 +52,8 @@ The base record carries:
 
 ### 2.1 Selective squelch
 
+**DX25:** The global P25 Promiscuous Mode setting overrides the stored conventional channel squelch preference. OFF (default) uses selective squelch; ON receives every call allowed by the existing NAC and audio rules. The stored codeplug format and NAC settings are unchanged.
+
 Selective plays, of the calls on the RX NAC:
 
 | Call | Played |

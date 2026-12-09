@@ -82,6 +82,12 @@ static const radio_p25_settings_t defaults = {
 	.unit_call = false, .tx_dst = 1, .unit_id = 0,
 };
 static radio_p25_settings_t set;
+static bool promiscuous;
+
+void radio_p25_set_promiscuous(bool enabled)
+{
+        promiscuous = enabled;
+}
 static p25_mem_t *mem;			// while running
 static radio_p25_stats_t stats;
 static p25_call_stats_t call_base;	// the call layer's counters when the engine started (they restart with it)
@@ -152,6 +158,7 @@ static void nogo_keep(p25_trunk_t *t)
 void radio_p25_init(const hal_audio_t *audio)
 {
 	set = defaults;
+        promiscuous = false;
 	mem = NULL;
 	nogo_n = 0;
 	nogo_full = false;
@@ -199,7 +206,7 @@ void radio_p25_params(const channel_t *ch, uint16_t number, uint32_t own_id, p25
 		// us; a channel that calls a unit or everyone keeps only the last two
 		cfg->rx_nac = cc.conv.rx_nac;
 		cfg->tx_nac = cc.conv.tx_nac;
-		if (cc.conv.squelch == P25_SQUELCH_SELECTIVE)
+		if (!promiscuous)
 			cfg->rx_tgid = cc.target_unit ? (uint16_t)P25_TGID_EVERYONE : (uint16_t)cc.target;
 		cfg->unit_id = (set.unit_id != 0 ? set.unit_id : cc.unit_id) & 0xFFFFFFu;
 		talk_lc(&cfg->tx_lc, cc.target_unit, cc.target);
@@ -208,7 +215,9 @@ void radio_p25_params(const channel_t *ch, uint16_t number, uint32_t own_id, p25
 	}
 	cfg->rx_nac = set.rx_nac;
 	cfg->tx_nac = set.tx_nac;
-	cfg->rx_tgid = set.rx_tgid;
+	cfg->rx_tgid = promiscuous ? 0u :
+                (set.rx_tgid != 0 ? set.rx_tgid :
+                 (set.unit_call ? (uint16_t)P25_TGID_EVERYONE : (uint16_t)set.tx_dst));
 	cfg->unit_id = (set.unit_id != 0 ? set.unit_id : p25_radio_unit_id(own_id)) & 0xFFFFFFu;
 	talk_lc(&cfg->tx_lc, set.unit_call, set.tx_dst);
 	cfg->talkaround = set.talkaround == RADIO_P25_TA_ON ||
