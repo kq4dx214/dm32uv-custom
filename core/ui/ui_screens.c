@@ -416,6 +416,21 @@ static bool strip_fits(const font_t *f, int lx, int rx, const char *word)
 
 // The pill shows st instead of v->state: the hotspot screen shows what the hotspot does without a copy of the whole
 // view on the UI task's stack (the UI task's deepest path, stack check)
+static bool dx25_p25_hidden_rx(const radio_view_t *v)
+{
+#if CONFIG_P25
+        return v->ch.mode == RADIO_MODE_P25 &&
+               (v->ch.kind == CODEPLUG_KIND_NONE ||
+                v->ch.kind == CODEPLUG_KIND_P25) &&
+               v->state == RS_RX &&
+               (v->p25.flags & RADIO_P25_RX) != 0 &&
+               (v->p25.flags & (RADIO_P25_PLAYED | RADIO_P25_ENC)) == 0;
+#else
+        (void)v;
+        return false;
+#endif
+}
+
 static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t *s, const char *prefix, const char *name)
 {
 	ui_strip_draws++;
@@ -435,6 +450,8 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 	if (st == RS_IDLE && s->dual.on && s->dual.rx != UI_DUAL_NONE)
 		st = RS_RX;	// a channel's own receiver (two receivers) hears a call the view's one doesn't show
 #endif
+	if (st == RS_RX && dx25_p25_hidden_rx(v))
+		st = RS_IDLE;
 	switch (st) {
 	case RS_RX: word = "RX"; pbg = ui_col.rx; pfg = ui_col.pill_dark_fg; break;
 	case RS_TX: word = v->aprs_tx ? "TX APRS" : "TX"; pbg = ui_col.tx; break;
@@ -2966,7 +2983,7 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
     }
 #endif
 
-    switch (meter ? RS_RX : v->state) {
+    switch (dx25_p25_hidden_rx(v) ? RS_IDLE : (meter ? RS_RX : v->state)) {
 	case RS_RX: {
 #if CONFIG_AIR
 		air_call_t ac;
