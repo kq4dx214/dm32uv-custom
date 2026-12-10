@@ -423,6 +423,10 @@ typedef struct {
 #if CONFIG_BEEP
 	uint8_t beep_due;		// a beep asked for later (RREQ_BEEP arg2), BEEP_NONE = none
 	uint32_t beep_due_ms;		// when it plays
+	bool permit_pending; // waiting before transmitter keying
+	uint32_t permit_start_ms; // permit tone start time
+	uint32_t permit_stalls;
+	uint32_t permit_no_stream;
 #endif
 #if CONFIG_FM_TX_TONES
 	bool burst_timed, burst_held;

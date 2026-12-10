@@ -4143,9 +4143,87 @@ static void test_sig_fm(void)
 	req(RREQ_PTT, 1);
 	run(50);
 	beep_get_stats(&b1);
-	CHECK(sm.view.state == RS_TX && b1.played == b0.played + 1);
+	CHECK(sm.view.state != RS_TX && sm.permit_pending);
+	CHECK(b1.played == b0.played + 1);
+	run(1100);
+	CHECK(sm.view.state == RS_TX && !sm.permit_pending);
 	req(RREQ_PTT, 0);
 	run(100);
+	// Releasing PTT during the speaker permit must prevent TX.
+        start();
+        settings(set_sig_begin_local);
+        req(RREQ_PTT, 1);
+        run(20);
+        CHECK(sm.view.state != RS_TX && sm.permit_pending);
+        req(RREQ_PTT, 0);
+        run(1100);
+        CHECK(sm.view.state == RS_IDLE && !sm.permit_pending);
+
+        // Channel selection must remain unchanged during permit playback.
+        start();
+        settings(set_sig_begin_local);
+        uint32_t permit_hz = sm.view.ch.tx_hz;
+        req(RREQ_PTT, 1);
+        run(20);
+        CHECK(sm.permit_pending && sm.view.state != RS_TX);
+        req(RREQ_CH_STEP, 1);
+        CHECK(sm.view.ch.tx_hz == permit_hz);
+        run(1100);
+        CHECK(sm.view.state == RS_TX && sm.view.ch.tx_hz == permit_hz);
+        req(RREQ_PTT, 0);
+        run(100);
+
+        // Stalled audio must prevent transmitter keying.
+        start();
+        settings(set_sig_begin_local);
+        req(RREQ_PTT, 1);
+        run(20);
+        CHECK(sm.permit_pending && sm.view.state != RS_TX);
+        aud.cb = NULL;
+        run(1600);
+        CHECK(!sm.permit_pending && sm.view.state != RS_TX);
+        req(RREQ_PTT, 0);
+        run(100);
+
+        // A carrier appearing during permit playback must prevent TX.
+        start();
+        settings(set_sig_begin_local);
+        settings(set_bcl_carrier);
+        req(RREQ_PTT, 1);
+        run(20);
+        CHECK(sm.permit_pending && hw.tx_calls == 0);
+        signal_on(0, 146520000, 30, no_tone);
+        run(1100);
+        CHECK(!sm.permit_pending);
+        CHECK(sm.view.state == RS_TX_DENIED);
+        CHECK(sm.view.tx_deny == TXDENY_BUSY);
+        CHECK(hw.tx_calls == 0);
+        req(RREQ_PTT, 0);
+        hw.sig[0].hz = 0;
+        run(300);
+
+        // A carrier arriving after permit playback must still prevent TX.
+        start();
+        settings(set_sig_begin_local);
+        settings(set_bcl_carrier);
+        req(RREQ_PTT, 1);
+        run(20);
+        for (unsigned i = 0; i < 300 && beep_busy(); i++) {
+                run(5);
+        }
+        CHECK(!beep_busy());
+        CHECK(sm.permit_pending && hw.tx_calls == 0);
+        CHECK(sm.view.noise == 120);
+        signal_on(0, 146520000, 30, no_tone);
+        run(100);
+        CHECK(!sm.permit_pending);
+        CHECK(sm.view.state == RS_TX_DENIED);
+        CHECK(sm.view.tx_deny == TXDENY_BUSY);
+        CHECK(hw.tx_calls == 0);
+        req(RREQ_PTT, 0);
+        hw.sig[0].hz = 0;
+        run(300);
+
 	// A board with a sidetone: speaker + air is the tone on air with the sidetone on, no beep and no wait, and the
 	// sidetone is off when the tone ends
 	hal_radio_t radio_side = fake_radio;
@@ -4176,7 +4254,7 @@ static void test_sig_fm(void)
 	req(RREQ_PTT, 0);
 	run(300);
 	board.radio = &fake_radio;
-	// ... and on a board whose DMR beeps can't sound on air too: that limit is the DMR engine's, FM keys no such gate
+	// Speaker-only FM permits also play before keying on boards with CAP_BEEP_NOT_ON_AIR.
 	uint32_t caps = board.caps;
 	board.caps |= CAP_BEEP_NOT_ON_AIR;
 	start();
@@ -4185,7 +4263,10 @@ static void test_sig_fm(void)
 	req(RREQ_PTT, 1);
 	run(50);
 	beep_get_stats(&b1);
-	CHECK(sm.view.state == RS_TX && b1.played == b0.played + 1);
+	CHECK(sm.view.state != RS_TX && sm.permit_pending);
+	CHECK(b1.played == b0.played + 1);
+	run(1100);
+	CHECK(sm.view.state == RS_TX && !sm.permit_pending);
 	req(RREQ_PTT, 0);
 	run(100);
 	board.caps = caps;

@@ -6992,6 +6992,51 @@ static void air_poll_tx(radio_sm_t *sm, uint32_t now_ms)
 }
 #endif
 
+static void fm_ptt_key(radio_sm_t *sm, uint32_t now_ms, bool permit_played)
+{
+#if CONFIG_NET_USRP
+	// The host's audio replaces the microphone: never key without a way to send it
+	const hal_audio_tap_t *tap = board.audio_tap;
+	if (sm->host_audio && (tap == NULL || tap->fm_tx_inject == NULL)) {
+		deny(sm, TXDENY_MODE);
+		return;
+	}
+#endif
+	sm->view.state = RS_TX;		// speaker off, red LED on, before keying
+	sm->view.tx_auto = false;
+	sm->view.last_tx_ms = now_ms != 0 ? now_ms : 1;
+	sm->view.tx_deny = TXDENY_NONE;
+	sm->view.tx_elapsed_ms = 0;
+	sm->tx_start_ms = now_ms;
+	outputs(sm);
+	const channel_t *ch = &sm->view.ch;
+	if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &ch->tx_tone)) {
+		deny(sm, board_refusal());
+		return;
+	}
+#if CONFIG_NET_USRP
+	// The board ends the injection itself at tx_off() / rx()
+	if (sm->host_audio && !tap->fm_tx_inject(audio_mux_fm_pull, AUDIO_TAP_VOICE)) {
+		board.radio->tx_off();
+		deny(sm, TXDENY_MODE);
+		return;
+	}
+#endif
+	// Speaker-only permits normally play before keying.
+	// Preserve the existing sidetone and on-air paths.
+	bool side = false;
+#if CONFIG_FM_TX_TONES && CONFIG_SIG_TONES
+	side = !sm->host_audio && board.radio->tx_tone != NULL && lead_side(sm);	// the sidetone plays it
+#endif
+	if (!permit_played && !side && sig_local_on(sm, SIG_EV_BEGIN)) {
+		sig_local(sm, SIG_EV_BEGIN);
+	}
+#if CONFIG_FM_TX_TONES && CONFIG_SIG_TONES
+	fm_lead_start(sm, now_ms);	// and on air
+#endif
+	changed(sm);
+}
+
 static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 {
         // A paging channel must remain listening even if PTT is pressed.
@@ -7097,47 +7142,26 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 		return;
 	}
 #endif
-#if CONFIG_NET_USRP
-	// The host's audio replaces the microphone: never key without a way to send it
-	const hal_audio_tap_t *tap = board.audio_tap;
-	if (sm->host_audio && (tap == NULL || tap->fm_tx_inject == NULL)) {
-		deny(sm, TXDENY_MODE);
-		return;
-	}
+#if CONFIG_BEEP && CONFIG_SIG_TONES
+        if (sm->view.ch.mode == RADIO_MODE_FM &&
+            !sm->host_audio &&
+            sig_out(sm, SIG_EV_BEGIN) == SIG_OUT_LOCAL &&
+            sig_local_on(sm, SIG_EV_BEGIN)
+#if CONFIG_SATELLITE_TLE && CONFIG_FM_TX_TONES
+            && !sm->satellite_session
 #endif
-	sm->view.state = RS_TX;		// speaker off, red LED on, before keying
-	sm->view.tx_auto = false;
-	sm->view.last_tx_ms = now_ms != 0 ? now_ms : 1;
-	sm->view.tx_deny = TXDENY_NONE;
-	sm->view.tx_elapsed_ms = 0;
-	sm->tx_start_ms = now_ms;
-	outputs(sm);
-	const channel_t *ch = &sm->view.ch;
-	if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &ch->tx_tone)) {
-		deny(sm, board_refusal());
-		return;
-	}
-#if CONFIG_NET_USRP
-	// The board ends the injection itself at tx_off() / rx()
-	if (sm->host_audio && !tap->fm_tx_inject(audio_mux_fm_pull, AUDIO_TAP_VOICE)) {
-		board.radio->tx_off();
-		deny(sm, TXDENY_MODE);
-		return;
-	}
+            ) {
+                beep_stats_t bs;
+                beep_get_stats(&bs);
+                sm->permit_stalls = bs.stalls;
+                sm->permit_no_stream = bs.no_stream;
+                sig_local(sm, SIG_EV_BEGIN);
+                sm->permit_pending = true;
+                sm->permit_start_ms = now_ms;
+                return;
+        }
 #endif
-	// The start of transmission tone on the speaker. CAP_BEEP_NOT_ON_AIR is about the DMR engine closing the audio path
-	// while it transmits; the FM transmitter doesn't, so the speaker copy plays on every board
-	bool side = false;
-#if CONFIG_FM_TX_TONES && CONFIG_SIG_TONES
-	side = !sm->host_audio && board.radio->tx_tone != NULL && lead_side(sm);	// the sidetone plays it
-#endif
-	if (!side && sig_local_on(sm, SIG_EV_BEGIN)) {
-		sig_local(sm, SIG_EV_BEGIN);
-	}
-#if CONFIG_FM_TX_TONES && CONFIG_SIG_TONES
-	fm_lead_start(sm, now_ms);	// and on air
-#endif
-	changed(sm);
+        fm_ptt_key(sm, now_ms, false);
 }
 
 #if CONFIG_SATELLITE_TLE && CONFIG_FM_TX_TONES
@@ -7174,6 +7198,10 @@ static void ptt_release(radio_sm_t *sm, bool roger, uint32_t now_ms)
 	sm->satellite_arm_end_ms = 0u;
 #endif
 	sm->ptt = false;
+#if CONFIG_BEEP
+	sm->permit_pending = false;
+	sm->permit_start_ms = 0;
+#endif
 	activity(sm, now_ms);
 	if (sm->host_audio) {
 		roger = false;		// the host sends its own audio, tones included
@@ -9426,6 +9454,14 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 		aprs_rf_abort(sm, now_ms);	// the user does something: an APRS transmission gives way
 	}
 	bool busy = sm->view.state == RS_TX || sm->hotspot;	// no retuning while transmitting or a hotspot
+
+#if CONFIG_BEEP
+        busy = busy || sm->permit_pending;
+        if (sm->permit_pending && (flags & RQ_RETUNES) != 0 &&
+            req->type != RREQ_PTT) {
+                return;
+        }
+#endif
 #if CONFIG_AIR_RAW
 	busy = busy || sm->air_bench;				// ... or while the air interface bench has the modem
 #endif
@@ -10004,6 +10040,54 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		beep(sm, b);
 	}
 	beep_service(shared, now_ms);
+
+#if CONFIG_SIG_TONES
+        if (sm->permit_pending) {
+                beep_stats_t bs;
+                beep_get_stats(&bs);
+                if (!sm->ptt) {
+                        sm->permit_pending = false;
+                        sm->permit_start_ms = 0;
+                } else if (bs.stalls != sm->permit_stalls ||
+                           bs.no_stream != sm->permit_no_stream ||
+                           (uint32_t)(now_ms - sm->permit_start_ms) >= 1500u) {
+                        sm->permit_pending = false;
+                        sm->permit_start_ms = 0;
+                        deny(sm, TXDENY_MODE);
+                } else if ((uint32_t)(now_ms - sm->permit_start_ms) >= PERMIT_HOLD_MIN_MS &&
+                           !permit_busy()) {
+                        sm->permit_pending = false;
+                        sm->permit_start_ms = 0;
+
+                        uint8_t reason = tx_check(sm);
+                        if (reason == TXDENY_NONE &&
+                            sm->view.ch.mode == RADIO_MODE_FM &&
+                            sm->set.bcl != RADIO_BCL_OFF) {
+                                radio_status_t fresh;
+                                board.radio->status(&fresh);
+                                if (carrier_heard(sm, fresh.noise) &&
+                                    (sm->set.bcl == RADIO_BCL_CARRIER ||
+                                     (tone_needed(sm) &&
+                                      (!fresh.tone_ok || !sm->view.tone_ok)))) {
+                                        reason = TXDENY_BUSY;
+                                }
+                        }
+
+                        if (reason != TXDENY_NONE) {
+                                deny(sm, reason);
+                        } else if (sm->view.ch.mode != RADIO_MODE_FM ||
+                                   sm->hotspot || sm->host_audio ||
+                                   sm->view.state == RS_TX ||
+                                   sm->view.state == RS_TX_DENIED ||
+                                   sm->power_off_req) {
+                                deny(sm, TXDENY_MODE);
+                        } else {
+                                end_reception(sm, now_ms);
+                                fm_ptt_key(sm, now_ms, true);
+                        }
+                }
+        }
+#endif
 #endif
 #if CONFIG_VIBRATE
 	vibe_service(now_ms, board.power != NULL ? board.power->vibrate : NULL);
@@ -10019,7 +10103,11 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 #endif
 	// The reference trim changed (RREQ_RETUNE): one tune once it has held still, so stepping it drops a reception once,
 	// not at every step. It waits for an APRS job; while transmitting or a hotspot, for the end of it
-	if (sm->retune_due && (int32_t)(now_ms - sm->retune_due_ms) >= 0) {
+	if (sm->retune_due && (int32_t)(now_ms - sm->retune_due_ms) >= 0
+#if CONFIG_BEEP
+            && !sm->permit_pending
+#endif
+            ) {
 		bool aprs = false;
 #if CONFIG_APRS_AFSK
 		aprs = sm->aprs_phase != APRS_RF_OFF;
