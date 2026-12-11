@@ -293,6 +293,11 @@ _Static_assert(SIG_STEPS == 10, "radio_settings_t.sig_hz / sig_ms hold ten steps
 static uint8_t sig_out(const radio_sm_t *sm, sig_event_t ev)
 {
 #if CONFIG_SIG_TONES
+#if CONFIG_P25
+	if (sm->view.ch.mode == RADIO_MODE_P25 && ev == SIG_EV_BEGIN) {
+		return sm->set.p25_permit == 1u ? SIG_OUT_LOCAL : SIG_OUT_OFF;
+	}
+#endif
 	return sm->view.ch.mode == RADIO_MODE_DMR ? sm->set.sig_dmr[ev] : sm->set.sig_fm[ev];
 #else
 	(void)sm;
@@ -6992,6 +6997,19 @@ static void air_poll_tx(radio_sm_t *sm, uint32_t now_ms)
 }
 #endif
 
+#if CONFIG_BEEP && CONFIG_SIG_TONES
+static void permit_start(radio_sm_t *sm, uint32_t now_ms)
+{
+        beep_stats_t bs;
+        beep_get_stats(&bs);
+        sm->permit_stalls = bs.stalls;
+        sm->permit_no_stream = bs.no_stream;
+        sig_local(sm, SIG_EV_BEGIN);
+        sm->permit_pending = true;
+        sm->permit_start_ms = now_ms;
+}
+#endif
+
 static void fm_ptt_key(radio_sm_t *sm, uint32_t now_ms, bool permit_played)
 {
 #if CONFIG_NET_USRP
@@ -7137,6 +7155,14 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 		}
 #endif
 		if (!sm->air_tx) {
+#if CONFIG_P25 && CONFIG_BEEP && CONFIG_SIG_TONES
+			if (sm->view.ch.mode == RADIO_MODE_P25 &&
+			    !sm->host_audio &&
+			    sig_local_on(sm, SIG_EV_BEGIN)) {
+				permit_start(sm, now_ms);
+				return;
+			}
+#endif
 			air_key(sm, now_ms, sm->view.ch.tx_hz);
 		}		// else the last transmission is still ending: air_tick keys again once it is done
 		return;
@@ -7151,13 +7177,7 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
             && !sm->satellite_session
 #endif
             ) {
-                beep_stats_t bs;
-                beep_get_stats(&bs);
-                sm->permit_stalls = bs.stalls;
-                sm->permit_no_stream = bs.no_stream;
-                sig_local(sm, SIG_EV_BEGIN);
-                sm->permit_pending = true;
-                sm->permit_start_ms = now_ms;
+                permit_start(sm, now_ms);
                 return;
         }
 #endif
@@ -8016,6 +8036,7 @@ static void persist(radio_sm_t *sm, uint32_t now_ms)
 static void clamp_settings(radio_settings_t *s)
 {
 #if CONFIG_SIG_TONES
+	s->p25_permit = s->p25_permit == 1u ? 1u : 0u;
 	for (int i = 0; i < SIG_EV_COUNT; i++) {
 		s->sig_dmr[i] = sig_out_clean(s->sig_dmr[i], (sig_event_t)i);
 		s->sig_fm[i] = sig_out_clean(s->sig_fm[i], (sig_event_t)i);
@@ -8122,6 +8143,7 @@ static void settings_to_radio(const settings_t *st, radio_settings_t *s)
 		s->sig_dmr[i] = st->sig_dmr[i];	// 0 = default, in a record from before them; clamp_settings checks
 		s->sig_fm[i] = st->sig_fm[i];
 	}
+	s->p25_permit = st->p25_permit == 1u ? 1u : 0u;
 #endif
 	if (st->rs_stored != 1) {
 		return;
@@ -8186,6 +8208,7 @@ static void radio_to_settings(const radio_settings_t *s, uint32_t now_ms)
 		st->sig_dmr[i] = s->sig_dmr[i];
 		st->sig_fm[i] = s->sig_fm[i];
 	}
+	st->p25_permit = s->p25_permit == 1u ? 1u : 0u;
 #endif
 	st->rs_stored = 1;
 	st->roam_rssi_dbm = s->roam_rssi_dbm;
@@ -10075,7 +10098,11 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 
                         if (reason != TXDENY_NONE) {
                                 deny(sm, reason);
-                        } else if (sm->view.ch.mode != RADIO_MODE_FM ||
+                        } else if ((sm->view.ch.mode != RADIO_MODE_FM
+#if CONFIG_P25 && CONFIG_AIR
+                                    && sm->view.ch.mode != RADIO_MODE_P25
+#endif
+                                   ) ||
                                    sm->hotspot || sm->host_audio ||
                                    sm->view.state == RS_TX ||
                                    sm->view.state == RS_TX_DENIED ||
@@ -10083,7 +10110,22 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
                                 deny(sm, TXDENY_MODE);
                         } else {
                                 end_reception(sm, now_ms);
-                                fm_ptt_key(sm, now_ms, true);
+#if CONFIG_P25 && CONFIG_AIR
+                                if (sm->view.ch.mode == RADIO_MODE_P25) {
+                                        if (sm->air_tx
+#if CONFIG_P25_TRUNK
+                                            || radio_p25_trunked()
+#endif
+                                            ) {
+                                                deny(sm, TXDENY_MODE);
+                                        } else {
+                                                air_key(sm, now_ms, sm->view.ch.tx_hz);
+                                        }
+                                } else
+#endif
+                                {
+                                        fm_ptt_key(sm, now_ms, true);
+                                }
                         }
                 }
         }

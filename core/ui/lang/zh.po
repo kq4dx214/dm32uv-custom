@@ -3925,6 +3925,11 @@ msgid "FM idle tone"
 msgstr "FM 空闲音"
 
 #: core/ui/ui_menus.c
+msgctxt "SIG_ROW_P25_START_TONE"
+msgid "P25 start tone"
+msgstr "P25 起始音"
+
+#: core/ui/ui_menus.c
 msgctxt "SIG_ROW_START_STEPS"
 msgid "Start steps"
 msgstr "起始步骤"

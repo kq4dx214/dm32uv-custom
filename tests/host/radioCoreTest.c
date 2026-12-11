@@ -1016,10 +1016,17 @@ static void boot(void)
 	radio_sm_init(&sm, now);
 }
 
+#if CONFIG_P25 && CONFIG_IMBE
+#include "p25/p25Voice.h"
+#endif
+
 static void start(void)
 {
 	settings_init();	// nothing saved: the defaults
 	ambeVoiceStop();	// a stream left from the last test
+#if CONFIG_P25 && CONFIG_IMBE
+	p25VoiceEnd(); // release the previous P25 audio stream
+#endif
 	memset(&aud, 0, sizeof(aud));
 	sim_reset();
 	memset(&hw, 0, sizeof(hw));
@@ -6777,6 +6784,53 @@ static void test_p25_promiscuous_flash(void)
         settings_init();
         sim_flash_free();
 }
+
+#if CONFIG_SIG_TONES
+static void test_p25_permit_flash(void)
+{
+        sim_flash_create(0x40000u, &reset_map);
+        CHECK(storage_init());
+        settings_init();
+        dmr_start(true);
+
+        CHECK(ui_svc_setting_get(UI_SET_P25_PERMIT) == 0);
+
+        // Enable through the same service used by the UI.
+        CHECK(ui_svc_setting_set(UI_SET_P25_PERMIT, 1));
+        ui_svc_apply(UI_SET_P25_PERMIT, 1);
+        CHECK(sm.set.p25_permit);
+        CHECK(settings_flush());
+
+        // Reload the saved record from simulated flash.
+        sim_flash_power_on();
+        CHECK(storage_init());
+        CHECK(settings_init() == SETTINGS_LOADED);
+        CHECK(SETTINGS_FIELD(p25_permit) == 1);
+        boot();
+        CHECK(sm.set.p25_permit);
+        CHECK(ui_svc_setting_get(UI_SET_P25_PERMIT) == 1);
+
+        // Disable, save and reload again.
+        CHECK(ui_svc_setting_set(UI_SET_P25_PERMIT, 0));
+        ui_svc_apply(UI_SET_P25_PERMIT, 0);
+        CHECK(!sm.set.p25_permit);
+        CHECK(settings_flush());
+
+        sim_flash_power_on();
+        CHECK(storage_init());
+        CHECK(settings_init() == SETTINGS_LOADED);
+        CHECK(SETTINGS_FIELD(p25_permit) == 0);
+        boot();
+        CHECK(!sm.set.p25_permit);
+        CHECK(ui_svc_setting_get(UI_SET_P25_PERMIT) == 0);
+
+        // Restore the normal test environment.
+        sim_flash.map = NULL;
+        storage_init();
+        settings_init();
+        sim_flash_free();
+}
+#endif
 #endif
 
 static void test_factory_reset(void)
@@ -7633,6 +7687,95 @@ static void test_p25_tx(void)
 	CHECK(sm.view.state == RS_IDLE && !hw.keyed);
 	far_stop();
 }
+
+#if CONFIG_BEEP && CONFIG_SIG_TONES
+static void test_p25_permit(void)
+{
+        radio_settings_t s;
+        beep_stats_t before, after;
+
+        setup_codeplug_p25();
+        start();
+        p25_defaults();
+        req(RREQ_ZONE_POS, 2);
+        aud.feed = true;
+        run(100);
+
+        radio_get_settings(&s);
+        CHECK(s.p25_permit == 0);
+
+        // FM speaker selection must not enable P25 permit tones.
+        s.sig_fm[SIG_EV_BEGIN] = SIG_OUT_LOCAL;
+        radio_sm_set_settings(&sm, &s, now);
+        req(RREQ_PTT, 1);
+        CHECK(sm.view.state == RS_TX && hw.keyed);
+        CHECK(!sm.permit_pending);
+        req(RREQ_PTT, 0);
+        run(600);
+        CHECK(!hw.keyed);
+
+        // P25 speaker selection is independent of FM.
+        radio_get_settings(&s);
+        s.sig_fm[SIG_EV_BEGIN] = SIG_OUT_OFF;
+        s.p25_permit = 1;
+        memset(s.sig_hz[SIG_EV_BEGIN], 0, sizeof(s.sig_hz[SIG_EV_BEGIN]));
+        memset(s.sig_ms[SIG_EV_BEGIN], 0, sizeof(s.sig_ms[SIG_EV_BEGIN]));
+        s.sig_hz[SIG_EV_BEGIN][0] = 910;
+        s.sig_ms[SIG_EV_BEGIN][0] = 7;
+        s.sig_ms[SIG_EV_BEGIN][1] = 2;
+        s.sig_hz[SIG_EV_BEGIN][2] = 910;
+        s.sig_ms[SIG_EV_BEGIN][2] = 7;
+        radio_sm_set_settings(&sm, &s, now);
+        CHECK(sm.set.p25_permit == 1);
+
+        run(100);
+        beep_get_stats(&before);
+        req(RREQ_PTT, 1);
+        CHECK(sm.permit_pending && !hw.keyed);
+        run(50);
+        CHECK(sm.permit_pending && !hw.keyed);
+        run(1100);
+        beep_get_stats(&after);
+        CHECK(after.played > before.played);
+        CHECK(after.blocks > before.blocks);
+        CHECK(after.stalls == before.stalls);
+        CHECK(!sm.permit_pending && hw.keyed);
+        CHECK(sm.view.state == RS_TX);
+        req(RREQ_PTT, 0);
+        run(600);
+        CHECK(!hw.keyed);
+
+        // Releasing PTT during the tone must cancel transmission.
+        int calls = hw.tx_calls;
+        req(RREQ_PTT, 1);
+        run(50);
+        CHECK(sm.permit_pending && !hw.keyed);
+        req(RREQ_PTT, 0);
+        run(1100);
+        CHECK(!sm.permit_pending && !hw.keyed);
+        CHECK(hw.tx_calls == calls);
+
+        // A stalled audio stream must not key the transmitter.
+        aud.feed = false;
+        req(RREQ_PTT, 1);
+        run(1600);
+        CHECK(!sm.permit_pending && !hw.keyed);
+        CHECK(hw.tx_calls == calls);
+        CHECK(sm.view.state == RS_TX_DENIED);
+        req(RREQ_PTT, 0);
+        aud.feed = true;
+        run(100);
+
+        // Invalid setting values must normalize to Off.
+        radio_get_settings(&s);
+        s.p25_permit = 255;
+        radio_sm_set_settings(&sm, &s, now);
+        CHECK(sm.set.p25_permit == 0);
+
+        req(RREQ_ZONE_POS, 0);
+        aud.feed = false;
+}
+#endif
 
 static void test_p25_denied(void)
 {
@@ -8923,6 +9066,9 @@ static void test_p25(void)
 #endif
 #endif
 	test_p25_tx();
+#if CONFIG_BEEP && CONFIG_SIG_TONES
+	test_p25_permit();
+#endif
 	test_p25_denied();
 	test_p25_leave();
 	test_p25_vfo();
@@ -12446,6 +12592,9 @@ int main(void)
 	test_factory_reset();
 #if CONFIG_P25
 	test_p25_promiscuous_flash();
+#if CONFIG_SIG_TONES
+	test_p25_permit_flash();
+#endif
 #endif
 #if CONFIG_RADIO_DETOUR
 	test_detour();

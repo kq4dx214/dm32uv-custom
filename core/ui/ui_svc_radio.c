@@ -437,6 +437,11 @@ void ui_svc_apply(uint8_t id, int32_t value)
 	case UI_SET_KEY_TONES:
 		rs.key_beep = value != 0;
 		break;
+#if CONFIG_P25 && CONFIG_SIG_TONES
+        case UI_SET_P25_PERMIT:
+                rs.p25_permit = value == 1 ? 1u : 0u;
+                break;
+#endif
         case UI_SET_P25_PROMISCUOUS:
                 rs.p25_promiscuous = value != 0;
                 break;

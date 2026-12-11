@@ -3923,6 +3923,11 @@ msgid "FM idle tone"
 msgstr "Tono de canal libre FM"
 
 #: core/ui/ui_menus.c
+msgctxt "SIG_ROW_P25_START_TONE"
+msgid "P25 start tone"
+msgstr "Tono de inicio P25"
+
+#: core/ui/ui_menus.c
 msgctxt "SIG_ROW_START_STEPS"
 msgid "Start steps"
 msgstr "Pasos inicio"

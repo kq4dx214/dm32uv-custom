@@ -108,6 +108,7 @@ typedef struct {
 #if CONFIG_SIG_TONES
 	uint8_t sig_dmr[3];
 	uint8_t sig_fm[3];
+	uint8_t p25_permit;    // 0 off, 1 speaker
 	uint16_t sig_hz[3][10];
 	uint8_t sig_ms[3][10];
 #endif

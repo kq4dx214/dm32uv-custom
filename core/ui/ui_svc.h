@@ -463,6 +463,7 @@ typedef enum {
 	// UI_SIG_STEP(event, step, Hz, ms). Write only
 	UI_SET_SIG_STEP,
 	UI_SET_P25_PROMISCUOUS,
+	UI_SET_P25_PERMIT,
 	UI_SET_COUNT
 } ui_setting_t;
 

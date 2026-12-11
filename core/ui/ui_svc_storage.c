@@ -199,6 +199,11 @@ static __attribute__((noinline)) int32_t setting_get_radio(uint8_t id)
 		radio_get_settings(&rs);
 		return rs.bcast_step == RADIO_BCAST_STEP_100 ? 100 : 200;
 #endif
+#if CONFIG_P25 && CONFIG_SIG_TONES
+        case UI_SET_P25_PERMIT:
+                radio_get_settings(&rs);
+                return rs.p25_permit;
+#endif
         case UI_SET_P25_PROMISCUOUS:
                 radio_get_settings(&rs);
                 return rs.p25_promiscuous;
@@ -444,6 +449,9 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	case UI_SET_BACKLIGHT_S:
 	case UI_SET_BATTERY_SAVER:
 	case UI_SET_REPLY_S:
+#if CONFIG_P25 && CONFIG_SIG_TONES
+        case UI_SET_P25_PERMIT:
+#endif
         case UI_SET_P25_PROMISCUOUS:
 	case UI_SET_TALK_PERMIT:
 	case UI_SET_SCAN_TONE:
