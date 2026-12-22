@@ -788,6 +788,7 @@ static bool channel_read(uint16_t number, channel_t *ch)
 static void outputs(radio_sm_t *sm)
 {
 #if CONFIG_TONE_OUT
+        sm->view.toneout_monitor = sm->toneout.monitor;
         sm->view.toneout_running = sm->toneout.running;
         sm->view.toneout_alerted = sm->toneout.alerted;
 #endif
@@ -844,7 +845,8 @@ static void outputs(radio_sm_t *sm)
 	bool spk = open && !bcast;
 #if CONFIG_TONE_OUT
     if (sm->view.ch.kind == CODEPLUG_KIND_TONE_OUT)
-        spk = spk && sm->toneout.running && sm->toneout.alerted;
+        spk = spk && sm->toneout.running &&
+              (sm->toneout.monitor || sm->toneout.alerted);
 #endif
 	bool muted = false;
 #if CONFIG_APRS_RX

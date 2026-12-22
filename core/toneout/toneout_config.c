@@ -21,12 +21,16 @@ bool toneout_config_encode(
     if (!out || !toneout_config_valid(cfg))
         return false;
 
-    out[0] = TONEOUT_CONFIG_VERSION;
+    out[0] = cfg->monitor ?
+        TONEOUT_CONFIG_VERSION :
+        TONEOUT_CONFIG_VERSION_LEGACY;
+
     out[1] = (uint8_t)cfg->tone_a;
     out[2] = (uint8_t)(cfg->tone_a >> 8);
     out[3] = (uint8_t)cfg->tone_b;
     out[4] = (uint8_t)(cfg->tone_b >> 8);
-    out[5] = cfg->rearm_seconds;
+    out[5] = cfg->rearm_seconds |
+        (cfg->monitor ? TONEOUT_MONITOR_FLAG : 0u);
 
     return true;
 }
@@ -38,15 +42,21 @@ bool toneout_config_decode(
 {
     if (!cfg || !data ||
         len < TONEOUT_CONFIG_BYTES ||
-        data[0] != TONEOUT_CONFIG_VERSION)
+        (data[0] != TONEOUT_CONFIG_VERSION &&
+         data[0] != TONEOUT_CONFIG_VERSION_LEGACY))
         return false;
+
+    bool modern = data[0] == TONEOUT_CONFIG_VERSION;
 
     toneout_config_t next = {
         .tone_a = (uint16_t)(data[1] |
                   ((uint16_t)data[2] << 8)),
         .tone_b = (uint16_t)(data[3] |
                   ((uint16_t)data[4] << 8)),
-        .rearm_seconds = data[5]
+        .rearm_seconds = modern ?
+            (uint8_t)(data[5] & 0x7Fu) : data[5],
+        .monitor = modern &&
+            (data[5] & TONEOUT_MONITOR_FLAG) != 0
     };
 
     if (!toneout_config_valid(&next))

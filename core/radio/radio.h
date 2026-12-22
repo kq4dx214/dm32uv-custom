@@ -566,6 +566,7 @@ typedef struct {
 	radio_detour_view_t detour;
 #endif
 #if CONFIG_TONE_OUT
+        bool toneout_monitor;
         bool toneout_running;
         bool toneout_alerted;
 #endif

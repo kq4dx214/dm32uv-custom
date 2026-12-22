@@ -13,7 +13,7 @@ static void check(const char *name, bool ok)
 
 int main(void)
 {
-    toneout_config_t a = {6005, 9007, 10};
+    toneout_config_t a = {6005, 9007, 10, false};
     toneout_config_t b = {0};
     uint8_t data[TONEOUT_CONFIG_BYTES] = {0};
 
@@ -60,6 +60,38 @@ int main(void)
     a.rearm_seconds = 121;
     check("Excessive rearm rejected",
           !toneout_config_valid(&a));
+
+    a.rearm_seconds = 10;
+    a.monitor = false;
+
+    check("Standby legacy encoding",
+          toneout_config_encode(&a, data) &&
+          data[0] == 1 && data[5] == 10);
+
+    b.monitor = true;
+    check("Legacy record defaults to Standby",
+          toneout_config_decode(&b, data, sizeof(data)) &&
+          !b.monitor);
+
+    a.monitor = true;
+    check("Monitor version 2 encoding",
+          toneout_config_encode(&a, data) &&
+          data[0] == 2 && data[5] == 0x8a);
+
+    check("Monitor round trip",
+          toneout_config_decode(&b, data, sizeof(data)) &&
+          b.monitor && b.rearm_seconds == 10 &&
+          b.tone_a == a.tone_a && b.tone_b == a.tone_b);
+
+    a.rearm_seconds = 120;
+    check("Monitor maximum rearm",
+          toneout_config_encode(&a, data) &&
+          toneout_config_decode(&b, data, sizeof(data)) &&
+          b.monitor && b.rearm_seconds == 120);
+
+    data[5] = 0x80;
+    check("Monitor zero rearm rejected",
+          !toneout_config_decode(&b, data, sizeof(data)));
 
     printf("Failures: %d\n", failures);
     return failures != 0;

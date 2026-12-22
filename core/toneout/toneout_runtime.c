@@ -33,6 +33,7 @@ bool toneout_runtime_start(
 
     s->capture = capture;
     s->rearm_seconds = cfg->rearm_seconds;
+    s->monitor = cfg->monitor;
     s->dropped = capture->rx_dropped();
     s->running = true;
 

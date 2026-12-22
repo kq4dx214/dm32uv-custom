@@ -73,7 +73,7 @@ static bool feed(toneout_runtime_t *s, double hz,
 int main(void)
 {
     toneout_runtime_t s = {0};
-    toneout_config_t cfg = {6005, 9007, 10};
+    toneout_config_t cfg = {6005, 9007, 10, false};
 
     check(toneout_runtime_start(&s, &cfg, &capture),
           "Capture start");
@@ -170,6 +170,37 @@ int main(void)
           "One-second automatic rearm");
 
     toneout_runtime_stop(&s);
+
+    cfg.monitor = true;
+    cfg.rearm_seconds = 1;
+
+    check(toneout_runtime_start(&s, &cfg, &capture),
+          "Monitor capture start");
+
+    check(s.running && s.monitor && !s.alerted,
+          "Monitor armed without alert");
+
+    check(!feed(&s, 1200.0, 1000, true),
+          "Monitor unrelated audio does not alert");
+
+    feed(&s, 0, 100, false);
+
+    check(!feed(&s, 600.5, 1000, true),
+          "Monitor Tone A alone does not alert");
+
+    check(feed(&s, 900.7, 1000, true),
+          "Monitor correct pair alerts");
+
+    check(!feed(&s, 0, 1025, false),
+          "Monitor automatic rearm");
+
+    check(s.running && s.monitor,
+          "Monitor remains enabled after rearm");
+
+    toneout_runtime_stop(&s);
+
+    check(!s.running && !s.monitor && !s.alerted,
+          "Monitor capture released");
 
     printf("Runtime state: %u bytes\n",
            (unsigned)sizeof(s));

@@ -2615,7 +2615,7 @@ static const ui_scr_def_t chlist_screen = {
 
 enum { CE_NAME, CE_NUMBER, CE_MODE, CE_CODE, CE_RATE, CE_RX, CE_TX, CE_POWER, CE_RX_ONLY, CE_BW, CE_RX_TONE, CE_TX_TONE, CE_VOX,
        CE_BURST, CE_AES, CE_CC, CE_TS, CE_CONTACT, CE_LIST, CE_ID, CE_DMO, CE_BEEP, CE_ALIAS1, CE_ALIAS2, CE_TOT, CE_SCAN, CE_ECO,
-        CE_TONE_A, CE_TONE_B, CE_REARM,
+        CE_PAGING_MODE, CE_TONE_A, CE_TONE_B, CE_REARM,
         CE_ZONES, CE_GO, CE_SHARE, CE_SAVE, CE_SAVE_NEW, CE_COUNT, CE_NONE = 0xFF };
 
 static channel_t ced_ch; // Working copy of the channel
@@ -2853,9 +2853,11 @@ static bool ced_air_changed(uint8_t r)
 // Whether row r differs from what is stored (the dot), or for CE_COUNT, any row
 static bool ced_changed(uint8_t r)
 {
-        if (r == CE_TONE_A || r == CE_TONE_B || r == CE_REARM) {
+        if (r == CE_PAGING_MODE || r == CE_TONE_A || r == CE_TONE_B || r == CE_REARM) {
 #if CONFIG_TONE_OUT
                 if (ced_ch.kind == CODEPLUG_KIND_TONE_OUT) {
+                        if (r == CE_PAGING_MODE)
+                                return ced_paging.monitor != ced_paging_orig.monitor;
                         if (r == CE_TONE_A)
                                 return ced_paging.tone_a != ced_paging_orig.tone_a;
                         if (r == CE_TONE_B)
@@ -3001,7 +3003,7 @@ static void ced_build(void)
 #endif
 	ced_n = 0;
 	for (uint8_t r = 0; r < CE_COUNT; r++) {
-                if (!paging && (r == CE_TONE_A || r == CE_TONE_B || r == CE_REARM))
+                if (!paging && (r == CE_PAGING_MODE || r == CE_TONE_A || r == CE_TONE_B || r == CE_REARM))
                         continue;
                 if (paging) {
                         switch (r) {
@@ -3011,6 +3013,7 @@ static void ced_build(void)
                         case CE_RX:
                         case CE_RX_ONLY:
                         case CE_BW:
+                        case CE_PAGING_MODE:
                         case CE_TONE_A:
                         case CE_TONE_B:
                         case CE_REARM:
@@ -3054,7 +3057,7 @@ static void ced_build(void)
 static void ced_paging_read(uint16_t number)
 {
         ced_paging = (toneout_config_t){
-                6000, 9000, TONEOUT_REARM_DEFAULT
+                6000, 9000, TONEOUT_REARM_DEFAULT, false
         };
 
         if (number != 0) {
@@ -3273,7 +3276,7 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 		TRN(CHAN_LABEL_TALKER_ALIAS_TS1, "Talker alias TS1"),
 		TRN(CHAN_LABEL_TALKER_ALIAS_TS2, "Talker alias TS2"), TRN(CHAN_LABEL_TX_TIMEOUT, "TX time-out"),
 		TRN(WORD_SCAN, "Scan"), TRN(LABEL_BATTERY_SAVER, "Battery saver"),
-                TR_NONE, TR_NONE, TR_NONE,
+                TR_NONE, TR_NONE, TR_NONE, TR_NONE,
                 TRN(TITLE_ZONES, "Zones"),
 		TRN(CHAN_ROW_TUNE_TO, "Tune to this ch"), TRN(SHARE_ROW_CHANNEL_TO, GLYPH_SHARE " Share channel to..."),
 		TRN(ROW_SAVE, "Save"), TRN(CHAN_ROW_SAVE_AS_NEW, "Save as new channel") };
@@ -3291,6 +3294,7 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 #endif
 	str_copy(it->label, sizeof it->label, r == CE_DMO && ced_is_p25(ch) ? TR(CHAN_LABEL_TALKAROUND, "Talkaround") :
 		r == CE_CODE && ced_is_nxdn(ch) ? "RAN" :
+                r == CE_PAGING_MODE ? "Tone-Out Mode" :
                 r == CE_TONE_A ? "Tone A" :
                 r == CE_TONE_B ? "Tone B" :
                 r == CE_REARM ? "Rearm delay" :
@@ -3464,6 +3468,9 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 		sb_onoff(&b, !ch->no_eco);
 		break;
 #if CONFIG_TONE_OUT
+        case CE_PAGING_MODE:
+                sb_str(&b, ced_paging.monitor ? "Monitor" : "Standby");
+                break;
         case CE_TONE_A:
         case CE_TONE_B:
         case CE_REARM: {
@@ -3970,6 +3977,9 @@ static void chinfo_select(uint16_t i, bool hold)
 	uint8_t r = ced_rows[i];
 	switch (r) {
 #if CONFIG_TONE_OUT
+        case CE_PAGING_MODE:
+                ced_paging.monitor = !ced_paging.monitor;
+                break;
         case CE_TONE_A:
         case CE_TONE_B:
         case CE_REARM:

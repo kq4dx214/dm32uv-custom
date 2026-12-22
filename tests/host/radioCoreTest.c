@@ -1055,7 +1055,7 @@ static void test_toneout(void)
         ch.mode = RADIO_MODE_FM;
         ch.rx_only = true;
 
-        toneout_config_t cfg = { 6005, 9007, 10 };
+        toneout_config_t cfg = { 6005, 9007, 10, false };
 
         CHECK(toneout_codeplug_save(2, &ch, &cfg));
 
@@ -1165,6 +1165,63 @@ static void test_toneout(void)
         rx_signal(10, true);
         poll_for(100);
         CHECK(hw.audio);
+
+        // Monitor mode must pass ordinary FM audio while armed.
+        cfg.monitor = true;
+        CHECK(toneout_codeplug_save(2, &ch, &cfg));
+
+        req(RREQ_ZONE_POS, 1);
+        poll_for(100);
+
+        CHECK(sm.view.channel_number == 2);
+        CHECK(sm.view.toneout_running);
+        CHECK(sm.view.toneout_monitor);
+        CHECK(!sm.view.toneout_alerted);
+        CHECK(paging_capture);
+
+        paging_feed(1200.0, 1000, true);
+        CHECK(hw.audio);
+        CHECK(!sm.view.toneout_alerted);
+
+        paging_feed(0, 1000, false);
+        CHECK(!hw.audio);
+
+        // Tone A alone must not alert, but remains audible.
+        paging_feed(600.5, 1000, true);
+        CHECK(hw.audio);
+        CHECK(!sm.view.toneout_alerted);
+
+        // Correct Tone B triggers the page.
+        paging_feed(900.7, 1000, true);
+        CHECK(sm.view.toneout_alerted);
+        CHECK(hw.audio);
+
+        // Monitor automatically rearms after dispatch.
+        paging_feed(0, 10100, false);
+        CHECK(!sm.view.toneout_alerted);
+        CHECK(sm.view.toneout_running);
+        CHECK(sm.view.toneout_monitor);
+        CHECK(!hw.audio);
+
+        // Ordinary reception continues after rearm.
+        paging_feed(1200.0, 1000, true);
+        CHECK(hw.audio);
+        CHECK(!sm.view.toneout_alerted);
+
+        // Monitor remains receive-only.
+        tx_before = hw.tx_calls;
+        req(RREQ_PTT, 1);
+        poll_for(100);
+        req(RREQ_PTT, 0);
+        CHECK(hw.tx_calls == tx_before);
+        CHECK(sm.view.state != RS_TX);
+
+        // Leaving Monitor releases capture.
+        req(RREQ_ZONE_POS, 0);
+        poll_for(100);
+        CHECK(!paging_capture);
+        CHECK(!sm.view.toneout_running);
+        CHECK(!sm.view.toneout_monitor);
 
         kv_t3_clear();
         setup_codeplug();

@@ -2731,6 +2731,7 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
                 const char *label = !v->toneout_running ?
                         "TONE OUT UNAVAILABLE" :
                         alert ? "TONE OUT ALERT" :
+                        v->toneout_monitor ? "TONE OUT MONITOR" :
                         "TONE OUT STANDBY";
 
                 const font_t *bf = L->medium;

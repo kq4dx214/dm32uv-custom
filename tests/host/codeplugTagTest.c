@@ -631,7 +631,9 @@ static void test_toneout_storage(void)
     CHECK(loaded.tone_a == 6005);
     CHECK(loaded.tone_b == 9007);
     CHECK(loaded.rearm_seconds == 10);
+    CHECK(!loaded.monitor);
 
+    cfg.monitor = true;
     cfg.rearm_seconds = 30;
 
     CHECK(toneout_codeplug_save(20, &c, &cfg));
@@ -659,6 +661,7 @@ static void test_toneout_storage(void)
     CHECK(loaded.tone_a == 6005);
     CHECK(loaded.tone_b == 9007);
     CHECK(loaded.rearm_seconds == 30);
+    CHECK(loaded.monitor);
 
     cfg.rearm_seconds = 0;
     CHECK(!toneout_codeplug_save(20, &c, &cfg));
@@ -733,8 +736,8 @@ static void test_toneout_power_cut(void)
     channel_t c = make("Fire Paging", RADIO_MODE_FM, true);
     c.rx_hz = c.tx_hz = 154000000u;
 
-    toneout_config_t old = {6005, 9007, 10};
-    toneout_config_t neu = {7005, 11007, 30};
+    toneout_config_t old = {6005, 9007, 10, false};
+    toneout_config_t neu = {7005, 11007, 30, false};
 
     CHECK(toneout_codeplug_save(20, &c, &old));
 

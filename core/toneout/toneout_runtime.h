@@ -14,6 +14,7 @@ typedef struct {
     uint32_t quiet_since;
     uint32_t last_audio_ms;
     uint8_t rearm_seconds;
+    bool monitor;
     bool running;
     bool alerted;
     bool quiet;
